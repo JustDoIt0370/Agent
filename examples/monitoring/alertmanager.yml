@@ -1,0 +1,17 @@
+# alertmanager --config.file=alertmanager.yml
+# 把 credentials 改成与 OpsPilot 的 ALERT_WEBHOOK_TOKEN 相同的值。
+route:
+  receiver: opspilot
+  group_by: [job]
+  group_wait: 5s
+  group_interval: 30s
+  repeat_interval: 1h
+receivers:
+  - name: opspilot
+    webhook_configs:
+      - url: http://127.0.0.1:8080/api/alerts/alertmanager
+        send_resolved: true
+        http_config:
+          authorization:
+            type: Bearer
+            credentials: change-me

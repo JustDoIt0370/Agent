@@ -1,0 +1,21 @@
+server:
+  address: 127.0.0.1
+  port: 8090
+spring:
+  application:
+    name: order-service
+  datasource:
+    url: jdbc:h2:mem:orders;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ''
+    hikari:
+      maximum-pool-size: 4
+      connection-timeout: 800
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+logging:
+  file:
+    name: logs/order-service.log

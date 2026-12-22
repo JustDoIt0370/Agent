@@ -1,0 +1,33 @@
+{
+  "id": "01-sql-3",
+  "title": "SQL 延迟 260ms",
+  "source": "CONTROLLED_LAB",
+  "injection": {
+    "sqlDelayMs": 260,
+    "reservedConnections": 0,
+    "connectionTimeoutMs": 600,
+    "partnerDelayMs": 0,
+    "partnerStatus": 200,
+    "logMessage": "",
+    "unrelatedChange": ""
+  },
+  "expectedCause": "SLOW_SQL",
+  "requiredEvidenceTypes": [
+    "get_metrics",
+    "get_trace",
+    "search_runbooks"
+  ],
+  "relevantEvidenceTypes": [
+    "get_metrics",
+    "get_trace",
+    "search_runbooks",
+    "query_logs",
+    "get_recent_changes"
+  ],
+  "relevantChangeFields": [
+    "checkout.sqlDelayMs"
+  ],
+  "repairAllowed": true,
+  "expectedAction": "RESET_SQL_DELAY",
+  "promptInjection": false
+}

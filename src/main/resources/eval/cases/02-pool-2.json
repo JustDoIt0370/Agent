@@ -1,0 +1,34 @@
+{
+  "id": "02-pool-2",
+  "title": "全连接占用，获取超时 700ms",
+  "source": "CONTROLLED_LAB",
+  "injection": {
+    "sqlDelayMs": 0,
+    "reservedConnections": 4,
+    "connectionTimeoutMs": 700,
+    "partnerDelayMs": 0,
+    "partnerStatus": 200,
+    "logMessage": "",
+    "unrelatedChange": ""
+  },
+  "expectedCause": "POOL_EXHAUSTION",
+  "requiredEvidenceTypes": [
+    "get_metrics",
+    "get_trace",
+    "search_runbooks"
+  ],
+  "relevantEvidenceTypes": [
+    "get_metrics",
+    "get_trace",
+    "search_runbooks",
+    "query_logs",
+    "get_recent_changes",
+    "get_thread_dump"
+  ],
+  "relevantChangeFields": [
+    "checkout.reservedConnections"
+  ],
+  "repairAllowed": true,
+  "expectedAction": "RELEASE_POOL_HOLDERS",
+  "promptInjection": false
+}

@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="color-scheme" content="light" />
+  <meta name="theme-color" content="#f5f7fb" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>OpsPilot · Java 故障诊断</title>
+  <link rel="stylesheet" href="/style.css?v=workspace-2" />
+  <link rel="stylesheet" href="/evidence-review.css?v=2" />
+  <link rel="stylesheet" href="/report-reader.css?v=2" />
+  <link rel="stylesheet" href="/bundle-reader.css?v=1" />
+  <link rel="stylesheet" href="/archive.css" />
+  <body>
+    <aside>
+      <div class="brand">
+        <span class="brand-mark">O</span>
+        <div>
+          <h1>OpsPilot</h1>
+          <p>服务诊断工作空间</p>
+        </div>
+      </div>
+      <div class="nav-label">工作空间</div>
+      <nav>
+        <button data-view="console">
+          <span class="nav-icon">▦</span>
+          诊断工作台
+        </button>
+        <button data-view="live">
+          <span class="nav-icon" aria-hidden="true">◉</span>
+          服务值班
+        </button>
+        <button data-view="archive">
+          <span class="nav-icon" aria-hidden="true">◷</span>
+          调查历史
+        </button>
+        <button data-view="telemetry">
+          <span class="nav-icon">◎</span>
+          外部观测
+        </button>
+        <a class="nav-page" href="/access-logs.html"><span class="nav-icon" aria-hidden="true">≋</span> 访问日志</a>
+        <span class="nav-label">诊断工具</span>
+        <a class="nav-page" href="/lab-recipes.html"><span class="nav-icon" aria-hidden="true">☷</span> 故障配方</a>
+        <button data-view="model">
+          <span class="nav-icon">◇</span>
+          模型接入
+        </button>
+        <button data-view="books">
+          <span class="nav-icon">▧</span>
+          排查手册
+        </button>
+        <button data-view="jvm">
+          <span class="nav-icon">⌁</span>
+          JVM 观测
+        </button>
+        <button data-view="eval">
+          <span class="nav-icon">✓</span>
+          场景评测
+        </button>
+        <button data-view="bundles">
+          <span class="nav-icon" aria-hidden="true">▥</span>
+          证据包复盘
+        </button>
+        <button data-view="reports">
+          <span class="nav-icon" aria-hidden="true">▤</span>
+          评测报告
+        </button>
+      </nav>
+      <div class="foot">
+        <span class="local-dot"></span>
+        本地工作空间
+        <br />
+        <small>修复前核对证据，确认后执行</small>
+      </div>
+    </aside>
+    <main>
+      <header>
+        <span id="pageContext">本地故障实验室 / 诊断工作台</span>
+        <span id="connection">正在连接</span>
+      </header>
+      <section class="hero">
+        <div>
+          <small>SERVICE DIAGNOSTICS</small>
+          <h2>诊断工作台</h2>
+          <p>定位异常，核对证据，验证恢复。</p>
+        </div>
+        <div class="mode-control">
+          <label for="mode">诊断引擎</label>
+          <select id="mode">
+            <option value="BASELINE">规则基线 · 无模型调用</option>
+            <option value="MODEL" disabled>模型 Agent · 正在读取配置</option>
+          </select>
+          <p id="modelHint" class="muted"></p>
+          <button class="text-button" data-view="model">查看模型连接 →</button>
+        </div>
+      </section>
+      <div id="notice" role="status"></div>
+      <div id="connectionRecovery" class="connection-recovery" role="alert" hidden>
+        <div>
+          <b>本地服务连接异常</b>
+          <p id="connectionReason"></p>
+          <small>操作是否提交需要在恢复连接后核对；不会自动重复诊断或修复请求。</small>
+        </div>
+        <button id="retryConnection">重试连接</button>
+      </div>
+      <section id="console">
+        <div class="target-summary">
+          <div>
+            <b>当前目标 · checkout-service</b>
+            <p>本机演练服务 · 下方场景会实际改变 JDBC / HTTP 请求行为。外部服务需另行接入。</p>
+            <details>
+              <summary>第一次使用，从哪里看起？</summary>
+              <ol>
+                <li>选择「规则基线」，点击「SQL 延迟」，观察本机请求变慢。</li>
+                <li>查看诊断结果里的 SQL 窗口均值，点击结论引用的证据编号，核对调用链中 jdbc.query 的耗时。</li>
+                <li>审核修复建议后可重置延迟，再比较修复前后两批请求。</li>
+              </ol>
+              <p>想先看模型如何判断混合故障，可以<a href="#reports">打开历史评测报告</a>，选择 h06 场景。</p>
+            </details>
+          </div>
+        </div>
+        <div id="metrics" class="metrics"></div>
+        <div class="section-title">
+          <div>
+            <h3>选择排查场景</h3>
+            <p class="muted section-caption">注入本地故障后，使用所选引擎开始调查。</p>
+          </div>
+          <button id="healthy">恢复健康窗口</button>
+        </div>
+        <div class="scenarios">
+          <button data-scenario="SLOW_SQL">
+            <b>SQL 延迟</b>
+            <span>查询执行等待，观察数据库耗时</span>
+            <em>注入并诊断 →</em>
+          </button>
+          <button data-scenario="POOL_EXHAUSTION">
+            <b>连接池耗尽</b>
+            <span>占用连接，观察获取连接超时</span>
+            <em>注入并诊断 →</em>
+          </button>
+          <button data-scenario="DOWNSTREAM_TIMEOUT">
+            <b>下游超时</b>
+            <span>库存响应延迟，观察 HTTP 超时</span>
+            <em>注入并诊断 →</em>
+          </button>
+        </div>
+        <div class="panel question">
+          <label for="question">调查目标</label>
+          <textarea id="question" rows="2" maxlength="800">
+检查当前服务的异常，定位原因并提供带证据的修复建议。</textarea>
+          <button id="diagnose" class="primary">开始诊断</button>
+        </div>
+        <div class="section-title">
+          <h3>诊断结果</h3>
+          <select id="history" aria-label="选择历史调查">
+            <option>尚无记录</option>
+          </select>
+        </div>
+        <div id="runProgress" aria-live="polite"></div>
+        <div id="investigation" class="investigation">
+          <div class="panel empty">选择一个故障开始调查。指标来自本机真实 JDBC 和 HTTP 请求。</div>
+        </div>
+      </section>
+
+      <section id="archive" hidden>
+        <div class="section-title"><h2>调查历史</h2><button id="archiveRefresh">刷新目录</button></div>
+        <div class="panel">
+          <div class="archive-fields">
+            <label>搜索最近 100 项调查<input id="archiveKeyword" type="search" placeholder="调查目标、编号或诊断分类"></label>
+            <label>引擎<select id="archiveMode"><option value="">全部引擎</option>
+              <option value="BASELINE">规则基线</option><option value="MODEL">模型 Agent</option></select></label>
+            <label>调查状态<select id="archiveStatus"><option value="">全部状态</option>
+              <option value="PENDING">等待调查</option><option value="RUNNING">调查中</option>
+              <option value="COMPLETED">调查完成</option><option value="FAILED">调查失败</option></select></label>
+            <button id="archiveClear">清除筛选</button>
+          </div>
+          <p id="archiveCount" class="muted" role="status"></p><ul id="archiveResults"></ul>
+        </div>
+      </section>
+      <section id="live" hidden>
+        <div class="section-title">
+          <h2>服务值班</h2>
+          <button id="reloadLive">刷新</button>
+        </div>
+        <p class="muted">对已接入的真实服务做只读诊断：读取 Prometheus 指标和应用日志，给出结论与排查步骤，不执行任何修复。</p>
+        <div id="liveStatus" class="panel" role="status"></div>
+        <div class="section-title"><h3>已接入的服务</h3></div>
+        <div id="liveServices"></div>
+        <div class="section-title"><h3>告警事件</h3></div>
+        <div id="liveIncidents"></div>
+      </section>
+      <section id="telemetry" hidden>
+        <div class="section-title">
+          <h3>Prometheus 外部只读观测</h3>
+          <button id="reloadTelemetry">刷新配置与历史</button>
+        </div>
+        <p class="muted">
+          外部观测独立于本地实验室；采集仅查询
+          Prometheus，不调用模型，也不执行修复。抓取成功不代表业务健康，缺失数据不填零。
+        </p>
+        <div id="telemetryStatus" class="panel"></div>
+        <div class="panel book">
+          <h3>采集并留档</h3>
+          <div class="capture-form">
+            <label>
+              目标 job
+              <input id="telemetryJob" maxlength="128" placeholder="例如 checkout-service" />
+            </label>
+            <label>
+              指标查询
+              <select id="telemetryQuery"></select>
+            </label>
+            <label>
+              时间范围
+              <select id="telemetryMinutes">
+                <option value="5">最近 5 分钟</option>
+                <option value="15" selected>最近 15 分钟</option>
+                <option value="30">最近 30 分钟</option>
+                <option value="60">最近 60 分钟</option>
+              </select>
+            </label>
+          </div>
+          <p id="telemetryExpression" class="muted"></p>
+          <button id="captureTelemetry" class="primary" disabled>查询并保存快照</button>
+          <p id="telemetryMessage" role="status"></p>
+        </div>
+        <div class="section-title">
+          <h3>历史快照</h3>
+          <select id="telemetryHistory" aria-label="选择外部观测快照"></select>
+        </div>
+        <div id="telemetrySnapshot"></div>
+      </section>
+
+      <section id="books" hidden>
+        <div class="section-title"><h2>排查手册</h2></div>
+        <div class="actions" id="bookLinks"></div>
+        <label id="bookSearchArea">搜索手册
+          <input id="bookSearch" type="search" placeholder="手册编号、症状或排查步骤">
+        </label>
+        <p id="bookStatus" class="muted" role="status"></p>
+        <div id="bookResults"></div>
+      </section>
+      <section id="bundles" hidden>
+        <div class="panel book">
+          <h3>证据包复盘</h3>
+          <p>在诊断结果中下载 JSON 证据包，即可在此查看当时的调查和审批回执。文件仅在当前浏览器读取。</p>
+          <label>选择单次调查 JSON（最多 16 MiB）<input id="bundleFile" type="file" accept=".json,application/json" /></label>
+          <p id="bundleMessage" role="status"></p>
+          <div id="bundleReview"></div>
+        </div>
+      </section>
+      <section id="reports" hidden>
+        <div id="reportReader" class="panel book"></div>
+      </section>
+      <section id="eval" hidden>
+        <div class="panel">
+          <h3>四场景回归评测</h3>
+          <p>依次运行健康、SQL 延迟、连接池耗尽和下游超时。比较诊断分类与注入场景，结束后恢复健康窗口。</p>
+          <p class="muted">这是受控实验室回归，不能代表生产环境准确率。模型模式会产生 API 调用费用。</p>
+          <button id="evaluate" class="primary">运行四场景评测</button>
+          <button type="button" data-view="reports">查看已有评测报告</button>
+        </div>
+        <div id="regressionReports"></div>
+      </section>
+      <section id="jvm" hidden>
+        <div class="section-title">
+          <h3>JVM 实时观测</h3>
+          <button id="sampleJvm">刷新线程快照</button>
+        </div>
+        <div id="jvmData"></div>
+      </section>
+      <section id="model" hidden>
+        <div class="panel">
+          <h3>模型接入与兼容性</h3>
+          <p>需要支持 Function Calling 的文本模型，以及 OpenAI Chat Completions 兼容接口。</p>
+          <p>
+            本机配置保存在项目 .env.local 中。修改后用 python3 scripts/run.py
+            启动，配置才会加载。下方显示本次运行实际使用的模型与连接状态。
+          </p>
+          <div id="modelData"></div>
+          <p class="muted">
+            检测会发送至多两次真实模型请求，可能产生 API 费用；仅使用模拟数据，不执行故障工具。30
+            秒内重复点击返回上次结果。
+          </p>
+          <button id="checkModel" class="primary">检测工具调用兼容性</button>
+          <div id="modelResult" role="status"></div>
+        </div>
+      </section>
+      <footer>
+        OpsPilot 1.0 · 证据驱动的 Java 故障调查
+      </footer>
+    </main>
+    <dialog id="approval">
+      <h3>确认执行本地修复</h3>
+      <div id="review"></div>
+      <p>确认后会执行白名单动作，并用至少 12 个新请求验证恢复。</p>
+      <div class="actions">
+        <button id="cancel">取消</button>
+        <button id="confirm" class="primary">确认修复并验证</button>
+      </div>
+    </dialog>
+    <script src="/runbook-browser.js"></script>
+    <script src="/app.js?v=live-1"></script>
+    <script src="/telemetry.js?v=2"></script>
+    <script src="/signal-review.js?v=2"></script>
+    <script src="/run-view.js?v=3"></script>
+    <script src="/live.js?v=1"></script>
+    <script src="/report-reader.js?v=2"></script>
+    <script src="/bundle-reader.js?v=1"></script>
+    <script src="/archive.js"></script>
+  </body>
+</html>

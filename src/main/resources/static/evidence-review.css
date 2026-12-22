@@ -1,0 +1,36 @@
+.evidence-citations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0;
+}
+.evidence-citations button {
+  margin: 0;
+  padding: 4px 8px;
+  color: #184fa3;
+  border-color: #c7daf5;
+  font-size: 13px;
+}
+.evidence-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.evidence-filter input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.cited-mark {
+  display: inline-block;
+  color: #184fa3;
+  font-size: 12px;
+  font-weight: 600;
+}
+.evidence-card summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.live-signals table { min-width: 0; }
+.live-signals :is(th, td) { padding-inline: 4px; }

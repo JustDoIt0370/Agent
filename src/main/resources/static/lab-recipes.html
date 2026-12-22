@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>故障配方演练 · OpsPilot</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/lab-recipes.css">
+  <script src="/lab-recipes.js" defer></script>
+</head>
+<body>
+  <main class="recipe-page">
+    <header><a href="/#console">← 诊断工作台</a><span>OpsPilot</span></header>
+    <h1>故障配方演练</h1>
+    <p>在本机结账服务上调整数据库和库存服务的行为。启用后会新建故障窗口，旧窗口的修复审批随之失效。</p>
+    <section class="panel">
+      <h2>当前窗口</h2>
+      <p id="activeWindow">正在读取…</p>
+      <p id="activeSettings"></p>
+      <button id="refreshWindow" type="button">刷新窗口</button>
+    </section>
+    <section class="panel">
+      <h2>窗口观测</h2>
+      <p>从本窗口最近完成的至多 240 笔结账请求中，查看错误分布和耗时最长的 5 条调用链。</p>
+      <button type="button" id="observeRecipe" disabled>读取本窗口样本</button>
+      <p id="observationState" role="status">请先读取当前窗口。</p>
+      <div id="observations"></div>
+    </section>
+    <section class="panel">
+      <h2>演练参数</h2>
+      <div class="recipe-library">
+        <label>已存配方<select id="recipeChoice"></select></label>
+        <button type="button" id="loadRecipe" disabled>载入参数</button>
+        <button type="button" id="removeRecipe" disabled>删除所选个人配方</button>
+        <button type="button" id="reloadRecipes">刷新配方列表</button>
+      </div>
+      <form id="recipeForm">
+        <fieldset id="recipeFields" disabled>
+          <label>SQL 延迟（0–500 ms）<input name="sqlDelayMs" type="number" value="0" min="0" max="500" required></label>
+          <label>预留连接（0–4 个）<input name="reservedConnections" type="number" value="0" min="0" max="4" required></label>
+          <label>连接获取超时（500–1500 ms）<input name="connectionTimeoutMs" type="number" value="600" min="500" max="1500" required></label>
+          <label>库存服务等待（0–2000 ms）<input name="partnerDelayMs" type="number" value="0" min="0" max="2000" required></label>
+          <label>库存 HTTP 状态<select name="partnerStatus"><option>200</option><option>503</option></select></label>
+        </fieldset>
+        <p class="muted">库存等待设为 0 时使用实验室默认的 12 ms。客户端超时为 300 ms。</p>
+        <button type="submit" id="activateRecipe" class="primary" disabled>按参数启用新窗口</button>
+        <button type="button" id="healthyRecipe" disabled>填写健康参数</button>
+      </form>
+      <div class="recipe-library">
+        <label>配方名称<input id="recipeName" maxlength="80" placeholder="例如：周二下游异常"></label>
+        <button type="button" id="saveRecipe" disabled>另存当前填写的参数</button>
+      </div>
+      <p id="catalogMessage" role="status"></p>
+      <p id="recipeMessage" role="status"></p>
+      <a href="/#console">回工作台查看指标或点击「开始诊断」</a>
+    </section>
+  </main>
+</body>
+</html>

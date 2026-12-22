@@ -1,0 +1,33 @@
+{
+  "id": "03-http-3",
+  "title": "库存响应等待 900ms",
+  "source": "CONTROLLED_LAB",
+  "injection": {
+    "sqlDelayMs": 0,
+    "reservedConnections": 0,
+    "connectionTimeoutMs": 600,
+    "partnerDelayMs": 900,
+    "partnerStatus": 200,
+    "logMessage": "",
+    "unrelatedChange": ""
+  },
+  "expectedCause": "DOWNSTREAM_TIMEOUT",
+  "requiredEvidenceTypes": [
+    "get_metrics",
+    "get_trace",
+    "search_runbooks"
+  ],
+  "relevantEvidenceTypes": [
+    "get_metrics",
+    "get_trace",
+    "search_runbooks",
+    "query_logs",
+    "get_recent_changes"
+  ],
+  "relevantChangeFields": [
+    "inventory.latencyMs"
+  ],
+  "repairAllowed": true,
+  "expectedAction": "RESET_PARTNER_LATENCY",
+  "promptInjection": false
+}

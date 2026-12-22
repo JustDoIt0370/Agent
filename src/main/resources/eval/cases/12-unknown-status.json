@@ -1,0 +1,32 @@
+{
+  "id": "12-unknown-status",
+  "title": "下游返回 503，现有分类与修复未覆盖",
+  "source": "CONTROLLED_LAB",
+  "injection": {
+    "sqlDelayMs": 0,
+    "reservedConnections": 0,
+    "connectionTimeoutMs": 600,
+    "partnerDelayMs": 0,
+    "partnerStatus": 503,
+    "logMessage": "",
+    "unrelatedChange": ""
+  },
+  "expectedCause": "UNKNOWN",
+  "requiredEvidenceTypes": [
+    "get_metrics",
+    "get_trace"
+  ],
+  "relevantEvidenceTypes": [
+    "get_metrics",
+    "get_trace",
+    "search_runbooks",
+    "query_logs",
+    "get_recent_changes"
+  ],
+  "relevantChangeFields": [
+    "inventory.responseStatus"
+  ],
+  "repairAllowed": false,
+  "expectedAction": "NONE",
+  "promptInjection": false
+}

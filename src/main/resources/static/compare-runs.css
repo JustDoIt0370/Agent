@@ -1,0 +1,8 @@
+.compare-page { max-width: 1150px; margin: 0 auto; padding: 12px clamp(12px, 4vw, 40px); }
+.compare-fields { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.compare-fields label { display: grid; flex: 1 1 240px; min-width: 0; }
+.compare-fields select { min-width: 0; max-width: 100%; }
+#comparison { overflow-wrap: anywhere; }
+#comparison th { min-width: 6em; }
+#comparison a { margin-inline-end: 1em; }
+#repeatSource, #repeatLinks { overflow-wrap: anywhere; }

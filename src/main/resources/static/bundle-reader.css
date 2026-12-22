@@ -1,0 +1,35 @@
+#bundles {
+  overflow-wrap: anywhere;
+}
+#bundles label {
+  display: grid;
+  gap: 5px;
+}
+#bundles input, #bundles select {
+  max-width: 100%;
+  min-width: 0;
+}
+#bundleReview dl {
+  display: grid;
+  grid-template-columns: minmax(5em, max-content) minmax(0, 1fr);
+  gap: 6px 14px;
+}
+#bundleReview dt {
+  color: var(--muted);
+}
+#bundleReview dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+#bundleReview pre {
+  overflow: auto;
+  max-height: 24rem;
+}
+#bundleReview section {
+  margin: 24px 0;
+}
+#bundles .bundle-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12em), 1fr));
+  gap: 10px;
+}

@@ -1,0 +1,12 @@
+.handoff-page {
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 12px clamp(12px, 4vw, 40px);
+}
+.handoff-page textarea {
+  width: 100%;
+  margin: 8px 0;
+}
+.handoff-page [role="status"] {
+  margin: 14px 0 0;
+}

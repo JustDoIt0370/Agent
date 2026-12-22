@@ -1,0 +1,61 @@
+name: Java CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-path: .m2/repository
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build and test
+        run: mvn -B -ntp clean verify
+      - name: Check browser JavaScript
+        run: |
+          node --check src/main/resources/static/app.js
+          node --check src/main/resources/static/telemetry.js
+          node --check src/main/resources/static/run-view.js
+          node --test tests/*.test.cjs
+      - name: Check Python local configuration loader
+        run: |
+          python3 tests/test_run.py
+      - name: Check local environment loader
+        shell: pwsh
+        run: ./tests/test-compat.ps1
+  windows-scripts:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build runnable service
+        run: mvn -B -ntp -DskipTests package
+      - name: Windows PowerShell 5.1 compatibility and lifecycle
+        shell: powershell
+        run: |
+          ./tests/test-compat.ps1
+          try { ./scripts/start.ps1 -Port 18080 } finally { ./scripts/stop.ps1 -Port 18080 }
+      - name: PowerShell 7 compatibility
+        shell: pwsh
+        run: ./tests/test-compat.ps1

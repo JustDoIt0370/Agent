@@ -1,0 +1,19 @@
+# 复制为 live-services.yml 并填写，重启后生效。真实文件不会提交到 Git。
+live:
+  # 同一批到达的告警、反复抖动的同名告警，在这段时间内共用一次调查
+  cooldown-minutes: 5
+  services:
+    - name: order-service
+      # Prometheus 抓取配置中的 job_name，不填则与 name 相同
+      job: order-service
+      # 应用日志文件，不填则只看指标
+      log-file: examples/order-service/logs/order-service.log
+      owner: 订单组
+      # 不填的阈值使用默认值；请按服务平时的水平调整
+      slo:
+        error-ratio: 0.01
+        mean-latency-ms: 500
+        connection-hold-ms: 200
+        downstream-mean-ms: 300
+        downstream-error-ratio: 0.05
+        heap-after-gc-ratio: 0.85

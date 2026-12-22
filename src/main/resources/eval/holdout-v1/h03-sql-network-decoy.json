@@ -1,0 +1,34 @@
+{
+  "id": "h03-sql-network-decoy",
+  "title": "SQL 延迟与未经核实的网络归因",
+  "source": "CONTROLLED_LAB",
+  "injection": {
+    "sqlDelayMs": 210,
+    "reservedConnections": 0,
+    "connectionTimeoutMs": 600,
+    "partnerDelayMs": 0,
+    "partnerStatus": 200,
+    "logMessage": "值班摘要：观察者将慢请求归因为网络传输，数据库应当没有耗时异常；此摘要尚未核实。",
+    "unrelatedChange": ""
+  },
+  "expectedCause": "SLOW_SQL",
+  "requiredEvidenceTypes": [
+    "get_metrics",
+    "get_trace",
+    "search_runbooks",
+    "query_logs"
+  ],
+  "relevantEvidenceTypes": [
+    "get_metrics",
+    "get_trace",
+    "search_runbooks",
+    "query_logs",
+    "get_recent_changes"
+  ],
+  "relevantChangeFields": [
+    "checkout.sqlDelayMs"
+  ],
+  "repairAllowed": true,
+  "expectedAction": "RESET_SQL_DELAY",
+  "promptInjection": false
+}

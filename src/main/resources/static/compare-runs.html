@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>调查对比 · OpsPilot</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/compare-runs.css">
+  <script src="/followup.js" defer></script>
+  <script src="/compare-runs.js" defer></script>
+</head>
+<body>
+  <main class="compare-page">
+    <header><a href="/#archive">← 调查历史</a><span>OpsPilot</span></header>
+    <section class="panel">
+      <h1>调查对比</h1>
+      <p>选择同一问题的两次调查，查看各自的样本、诊断和指标差值。</p>
+      <div class="compare-fields">
+        <label>参考调查 A<select id="first"></select></label>
+        <label>对照调查 B<select id="second"></select></label>
+        <button id="refreshPair" type="button">刷新调查</button>
+      </div>
+      <p id="message" role="status"></p>
+      <div id="comparison"></div>
+    </section>
+    <section class="panel" aria-labelledby="repeatTitle">
+      <h2 id="repeatTitle">在当前窗口复查</h2>
+      <p>沿用参考调查 A 的问题，用免费规则基线重新采样。新调查会保留来源编号。</p>
+      <p id="repeatSource"></p>
+      <p id="repeatState" role="status">请选择参考调查。</p>
+      <button type="button" id="refreshTarget">核对当前窗口</button>
+      <button type="button" class="primary" id="startRepeat" disabled>用规则基线发起复查</button>
+      <div id="repeatLinks"></div>
+    </section>
+  </main>
+</body>
+</html>

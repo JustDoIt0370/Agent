@@ -1,0 +1,33 @@
+[
+  { "id": "up", "title": "抓取目标可达性", "unit": "0/1", "expression": "up{job={{job}}}" },
+  {
+    "id": "request_rate",
+    "title": "HTTP 请求速率",
+    "unit": "req/s",
+    "expression": "sum by (instance) (rate(http_server_requests_seconds_count{job={{job}}}[5m]))"
+  },
+  {
+    "id": "error_rate",
+    "title": "HTTP 5xx 比例",
+    "unit": "ratio",
+    "expression": "sum by (instance) (rate(http_server_requests_seconds_count{job={{job}},status=~\"5..\"}[5m])) / sum by (instance) (rate(http_server_requests_seconds_count{job={{job}}}[5m]))"
+  },
+  {
+    "id": "latency_p95",
+    "title": "HTTP 延迟 P95（需 histogram buckets）",
+    "unit": "s",
+    "expression": "histogram_quantile(0.95, sum by (le, instance) (rate(http_server_requests_seconds_bucket{job={{job}}}[5m])))"
+  },
+  {
+    "id": "pool_active",
+    "title": "Hikari 活跃连接",
+    "unit": "connections",
+    "expression": "hikaricp_connections_active{job={{job}}}"
+  },
+  {
+    "id": "jvm_heap",
+    "title": "JVM 堆内存使用",
+    "unit": "bytes",
+    "expression": "sum by (instance) (jvm_memory_used_bytes{job={{job}},area=\"heap\"})"
+  }
+]

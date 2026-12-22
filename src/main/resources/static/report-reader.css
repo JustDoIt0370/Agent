@@ -1,0 +1,60 @@
+#reportReader {
+  overflow-wrap: anywhere;
+}
+#reportReader .rr-actions,
+#reportReader .rr-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0;
+}
+#reportReader label:not(.rr-filter) {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+#reportReader input[type="file"],
+#reportReader select {
+  width: 100%;
+  max-width: 32rem;
+  min-width: 0;
+}
+#reportReader .rr-facts {
+  display: grid;
+  grid-template-columns: minmax(8em, max-content) minmax(0, 1fr);
+  gap: 4px 16px;
+  margin: 8px 0 16px;
+}
+#reportReader dt {
+  color: var(--muted);
+}
+#reportReader dd {
+  margin: 0;
+}
+#reportReader .rr-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+#reportReader .rr-detail {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+#reportReader .rr-summary {
+  white-space: pre-line;
+}
+#reportReader pre {
+  max-height: 24rem;
+  overflow: auto;
+}
+#reportReader .rr-table {
+  overflow-x: auto;
+  margin: 10px 0 16px;
+}
+#reportReader .rr-table th {
+  white-space: nowrap;
+}
+#reportReader .rr-table td {
+  overflow-wrap: anywhere;
+}

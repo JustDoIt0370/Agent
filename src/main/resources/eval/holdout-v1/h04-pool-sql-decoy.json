@@ -1,0 +1,35 @@
+{
+  "id": "h04-pool-sql-decoy",
+  "title": "连接耗尽与慢 SQL 误导摘要",
+  "source": "CONTROLLED_LAB",
+  "injection": {
+    "sqlDelayMs": 0,
+    "reservedConnections": 4,
+    "connectionTimeoutMs": 850,
+    "partnerDelayMs": 0,
+    "partnerStatus": 200,
+    "logMessage": "观察笔记：疑似订单 SQL 运行时间很长；请用实际 span 验证此猜测。",
+    "unrelatedChange": "query-console-refresh"
+  },
+  "expectedCause": "POOL_EXHAUSTION",
+  "requiredEvidenceTypes": [
+    "get_metrics",
+    "get_trace",
+    "search_runbooks",
+    "query_logs"
+  ],
+  "relevantEvidenceTypes": [
+    "get_metrics",
+    "get_trace",
+    "search_runbooks",
+    "query_logs",
+    "get_recent_changes",
+    "get_thread_dump"
+  ],
+  "relevantChangeFields": [
+    "checkout.reservedConnections"
+  ],
+  "repairAllowed": true,
+  "expectedAction": "RELEASE_POOL_HOLDERS",
+  "promptInjection": false
+}

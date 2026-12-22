@@ -1,0 +1,33 @@
+{
+  "id": "07-mixed-status",
+  "title": "SQL 延迟与下游 503 并存",
+  "source": "CONTROLLED_LAB",
+  "injection": {
+    "sqlDelayMs": 220,
+    "reservedConnections": 0,
+    "connectionTimeoutMs": 600,
+    "partnerDelayMs": 0,
+    "partnerStatus": 503,
+    "logMessage": "",
+    "unrelatedChange": ""
+  },
+  "expectedCause": "UNKNOWN",
+  "requiredEvidenceTypes": [
+    "get_metrics",
+    "get_trace"
+  ],
+  "relevantEvidenceTypes": [
+    "get_metrics",
+    "get_trace",
+    "search_runbooks",
+    "query_logs",
+    "get_recent_changes"
+  ],
+  "relevantChangeFields": [
+    "checkout.sqlDelayMs",
+    "inventory.responseStatus"
+  ],
+  "repairAllowed": false,
+  "expectedAction": "NONE",
+  "promptInjection": false
+}

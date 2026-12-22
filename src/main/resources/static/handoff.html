@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>值班交接记录 · OpsPilot</title>
+    <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/handoff.css">
+    <script src="/handoff.js" defer></script>
+  </head>
+  <body>
+    <main class="handoff-page">
+      <header><a id="back" href="/#console">← 返回调查</a><span>OpsPilot</span></header>
+      <section class="panel">
+        <h1>值班交接记录</h1>
+        <p id="runInfo" class="muted"></p>
+        <form id="noteForm">
+          <label for="note">已核实的现象、待查问题和下一步</label>
+          <textarea id="note" rows="7" maxlength="2000" required disabled></textarea>
+          <p class="muted">保存到本机，同时收录到这次调查的 Markdown 报告和 JSON 证据包。</p>
+          <button id="save" class="primary" disabled>保存交接记录</button>
+          <button id="reload" type="button">核对已保存版本</button>
+        </form>
+        <p role="status" id="noteState"></p>
+        <div id="compareNote" hidden>
+          <h2>服务器上的最新记录</h2><pre id="latest"></pre>
+          <button id="rebase" type="button">已核对，继续编辑草稿</button>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

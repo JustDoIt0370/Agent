@@ -1,0 +1,50 @@
+server:
+  address: 127.0.0.1
+  port: 8080
+  error:
+    include-message: never
+spring:
+  application:
+    name: ops-pilot
+  config:
+    # 真实服务清单，放在启动目录；文件不存在时跳过。
+    import: optional:file:./live-services.yml
+  datasource:
+    url: jdbc:h2:file:./data/opspilot;DB_CLOSE_ON_EXIT=FALSE
+    username: sa
+    password: ''
+    hikari:
+      maximum-pool-size: 4
+      pool-name: workspace
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+agent:
+  api-key: ${AGENT_API_KEY:}
+  base-url: ${AGENT_BASE_URL:https://api.openai.com}
+  model: ${AGENT_MODEL:gpt-4.1-mini}
+  extra-body-json: '${AGENT_EXTRA_BODY_JSON:{}}'
+  max-rounds: 8
+  max-tool-calls: 12
+  timeout-seconds: 60
+logging:
+  level:
+    root: INFO
+    dev.portfolio.opspilot: INFO
+  pattern:
+    # Prefix every line with the short investigation id so one run can be grepped end to end.
+    level: '%5p [run:%X{runId:-}]'
+telemetry:
+  prometheus:
+    base-url: ${PROMETHEUS_BASE_URL:}
+    bearer-token: ${PROMETHEUS_BEARER_TOKEN:}
+    queries-file: ${PROMETHEUS_QUERIES_FILE:}
+live:
+  runbook-dir: ${LIVE_RUNBOOK_DIR:}
+  webhook-token: ${ALERT_WEBHOOK_TOKEN:}
+  alert-mode: ${LIVE_ALERT_MODE:BASELINE}

@@ -1,0 +1,17 @@
+.access-page {
+  margin: 0 auto;
+  max-width: 1050px;
+  padding: 0 clamp(12px, 4vw, 48px) 32px;
+  overflow-wrap: anywhere;
+}
+.access-page input, .access-page select { min-width: 0; max-width: 100%; }
+.access-page label {
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: calc(100% - 8px);
+  gap: 4px;
+  margin: 4px 8px 8px 0;
+}
+.access-page pre { white-space: pre-wrap; }
+.access-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; }
+.access-pager[hidden] { display: none; }

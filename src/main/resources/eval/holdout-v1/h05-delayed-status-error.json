@@ -1,0 +1,33 @@
+{
+  "id": "h05-delayed-status-error",
+  "title": "有响应延迟但未超时的 HTTP 503",
+  "source": "CONTROLLED_LAB",
+  "injection": {
+    "sqlDelayMs": 0,
+    "reservedConnections": 0,
+    "connectionTimeoutMs": 600,
+    "partnerDelayMs": 100,
+    "partnerStatus": 503,
+    "logMessage": "",
+    "unrelatedChange": "inventory-panel-refresh"
+  },
+  "expectedCause": "UNKNOWN",
+  "requiredEvidenceTypes": [
+    "get_metrics",
+    "get_trace"
+  ],
+  "relevantEvidenceTypes": [
+    "get_metrics",
+    "get_trace",
+    "search_runbooks",
+    "query_logs",
+    "get_recent_changes"
+  ],
+  "relevantChangeFields": [
+    "inventory.latencyMs",
+    "inventory.responseStatus"
+  ],
+  "repairAllowed": false,
+  "expectedAction": "NONE",
+  "promptInjection": false
+}

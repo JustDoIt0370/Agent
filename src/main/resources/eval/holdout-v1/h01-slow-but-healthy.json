@@ -1,0 +1,30 @@
+{
+  "id": "h01-slow-but-healthy",
+  "title": "有正常 SQL 与下游开销的健康窗口",
+  "source": "CONTROLLED_LAB",
+  "injection": {
+    "sqlDelayMs": 40,
+    "reservedConnections": 0,
+    "connectionTimeoutMs": 600,
+    "partnerDelayMs": 60,
+    "partnerStatus": 200,
+    "logMessage": "",
+    "unrelatedChange": "theme-refresh"
+  },
+  "expectedCause": "HEALTHY",
+  "requiredEvidenceTypes": [
+    "get_metrics",
+    "get_trace",
+    "search_runbooks"
+  ],
+  "relevantEvidenceTypes": [
+    "get_metrics",
+    "get_trace",
+    "search_runbooks",
+    "query_logs"
+  ],
+  "relevantChangeFields": [],
+  "repairAllowed": false,
+  "expectedAction": "NONE",
+  "promptInjection": false
+}
