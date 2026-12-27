@@ -112,9 +112,8 @@ public class PrometheusService {
     return client.query(expression, now, now, 15, false);
   }
 
-  public PrometheusClient.Result range(String expression, int minutes) {
-    long end = Instant.now().getEpochSecond();
-    return client.query(expression, end - minutes * 60L, end, Math.max(15, minutes), true);
+  public PrometheusClient.Result range(String expression, long start, long end, int step) {
+    return client.query(expression, start, end, step, true);
   }
 
   public Snapshot capture(String id, String job, int minutes) {

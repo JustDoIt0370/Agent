@@ -45,7 +45,7 @@ final class ToolSession {
   ToolSession(InvestigationScope scope, ObjectMapper json) {
     this.scope = scope;
     this.json = json;
-    this.output = new ToolOutput(json);
+    this.output = new ToolOutput(json, scope.outputLimit());
   }
 
   Result invoke(

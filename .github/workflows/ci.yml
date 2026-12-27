@@ -28,13 +28,13 @@ jobs:
         run: mvn -B -ntp clean verify
       - name: Check browser JavaScript
         run: |
-          node --check src/main/resources/static/app.js
-          node --check src/main/resources/static/telemetry.js
-          node --check src/main/resources/static/run-view.js
+          for file in src/main/resources/static/*.js; do node --check "$file"; done
           node --test tests/*.test.cjs
-      - name: Check Python local configuration loader
+      - name: Check Python launchers
         run: |
           python3 tests/test_run.py
+          python3 tests/test_demo.py
+          python3 tests/test_record_cases.py
       - name: Check local environment loader
         shell: pwsh
         run: ./tests/test-compat.ps1

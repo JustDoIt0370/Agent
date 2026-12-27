@@ -1,11 +1,12 @@
 """Check that local configuration stays data and invalid input never gets echoed."""
+import re
 import sys
 import tempfile
 from pathlib import Path
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from run import load_environment, prepare_runtime_jar
+from run import ALLOWED, load_environment, prepare_runtime_jar
 
 
 class LocalEnvironmentTest(unittest.TestCase):
@@ -50,6 +51,13 @@ class LocalEnvironmentTest(unittest.TestCase):
         )
         self.assertEqual(env['PROMETHEUS_BASE_URL'], 'http://127.0.0.1:9090')
         self.assertEqual(env['PROMETHEUS_BEARER_TOKEN'], 'local-test-token')
+
+    def test_every_documented_variable_is_accepted_by_both_launchers(self):
+        root = Path(__file__).resolve().parents[1]
+        example = (root / ".env.local.example").read_text(encoding="utf-8")
+        names = {line.split("=")[0] for line in example.splitlines() if line and not line.startswith("#")}
+        self.assertEqual(names, ALLOWED)
+        self.assertEqual(names, set(re.findall(r"'([A-Z_]+)'", (root / "scripts/load-env.ps1").read_text(encoding="utf-8"))))
 
     def test_rejects_duplicates_and_unknown_variables_without_echoing(self):
         for text in ['AGENT_MODEL=x\nAGENT_MODEL=secret-value', 'PASSWORD=secret-value', 'secret-value']:

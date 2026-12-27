@@ -5,12 +5,14 @@ spring:
   application:
     name: order-service
   datasource:
-    url: jdbc:h2:mem:orders;DB_CLOSE_DELAY=-1
+    url: jdbc:h2:tcp://127.0.0.1:${demo.database-port}/mem:orders;DB_CLOSE_DELAY=-1
     username: sa
     password: ''
     hikari:
       maximum-pool-size: 4
       connection-timeout: 800
+demo:
+  database-port: 8190
 management:
   endpoints:
     web:

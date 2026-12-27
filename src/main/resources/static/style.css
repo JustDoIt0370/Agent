@@ -440,6 +440,7 @@ pre {
   border-left: 2px solid #bbd0f4;
   padding: 8px 14px;
   margin-top: 10px;
+  overflow-wrap: anywhere;
 }
 .step b {
   font-size: 13px;
@@ -657,6 +658,9 @@ th {
 .book li {
   margin: 8px 0;
 }
+#jvmData {
+  overflow-wrap: anywhere;
+}
 footer {
   color: var(--muted);
   font-size: 12px;
@@ -686,7 +690,7 @@ dialog::backdrop {
     gap: 12px;
   }
   .investigation {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .comparison-grid,
   .workflow-stages {

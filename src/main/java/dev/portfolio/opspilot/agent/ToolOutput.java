@@ -12,16 +12,22 @@ final class ToolOutput {
   record View(String text, int originalChars, int returnedChars, boolean truncated) {}
 
   private final ObjectMapper json;
+  private final int limit;
 
   ToolOutput(ObjectMapper json) {
+    this(json, LIMIT);
+  }
+
+  ToolOutput(ObjectMapper json, int limit) {
     this.json = json;
+    this.limit = limit;
   }
 
   View render(String id, JsonNode data) {
     ObjectNode envelope = json.createObjectNode().put("evidenceId", id);
     envelope.set("data", data);
     String full = envelope.toString();
-    if (full.length() <= LIMIT) return new View(full, full.length(), full.length(), false);
+    if (full.length() <= limit) return new View(full, full.length(), full.length(), false);
     envelope.put("truncated", true);
     envelope.put(
       "notice",
@@ -31,10 +37,10 @@ final class ToolOutput {
     int width = 8;
     do {
       envelope.set("data", preview(data, width, 180, 0));
-      if (envelope.toString().length() <= LIMIT) break;
+      if (envelope.toString().length() <= limit) break;
       width /= 2;
     } while (width > 0);
-    if (envelope.toString().length() > LIMIT) envelope.set("data", json.createObjectNode());
+    if (envelope.toString().length() > limit) envelope.set("data", json.createObjectNode());
     String result = envelope.toString();
     return new View(result, full.length(), result.length(), true);
   }

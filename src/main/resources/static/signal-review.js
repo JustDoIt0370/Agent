@@ -1,6 +1,6 @@
 "use strict";
 
-const signalStates = { OK: "正常", BREACH: "越过阈值", NO_DATA: "没有数据", INFO: "仅供参考" };
+const signalStates = { OK: "正常", BREACH: "越界", NO_DATA: "无数据", INFO: "参考" };
 
 function signalValue(value, unit) {
   if (value == null) return "—";
@@ -9,14 +9,50 @@ function signalValue(value, unit) {
   return Number(value.toFixed(1)) + " " + unit;
 }
 
+/** selectable 为真时，信号名是查看趋势的按钮。 */
+function signalTable(signals, rising, selectable) {
+  const rows = signals.map((s) => {
+    const title = selectable
+      ? `<button type="button" class="text-button" data-trend-of="${esc(s.id)}">${esc(s.title)}</button>`
+      : esc(s.title);
+    return `<tr><th scope="row">${title}</th>
+      <td class="${s.state === "BREACH" ? "signal-hit" : ""}">${esc(rising.has(s.id) ? "升高" : signalStates[s.state] || s.state)}</td>
+      <td>${esc(signalValue(s.value, s.unit))}</td><td>${esc(signalValue(s.earlier, s.unit))}</td>
+      <td>${esc(signalValue(s.threshold, s.unit))}</td></tr>`;
+  });
+  return `<div class="signal-table live-signals" tabindex="0" role="region" aria-label="服务信号与阈值">
+    <table><thead><tr><th>信号</th><th>状态</th><th>最近 2 分钟</th><th>1 小时前</th><th>阈值</th></tr></thead>
+    <tbody>${rows.join("")}</tbody></table></div>`;
+}
+
+/** 有异常时只展开越界和明显升高的信号，其余收起；没有异常时全部列出。 */
 function liveSignals(data) {
   if (!Array.isArray(data?.signals)) return "";
-  const rows = data.signals.map((s) => `<tr><th scope="row">${esc(s.title)}</th>
-    <td class="${s.state === "BREACH" ? "signal-hit" : ""}">${esc(signalStates[s.state] || s.state)}</td>
-    <td>${esc(signalValue(s.value, s.unit))}</td><td>${esc(signalValue(s.threshold, s.unit))}</td></tr>`);
-  return `<div class="signal-table live-signals" tabindex="0" role="region" aria-label="服务信号与阈值">
-    <table><thead><tr><th>信号</th><th>状态</th><th>最近 2 分钟</th><th>阈值</th></tr></thead>
-    <tbody>${rows.join("")}</tbody></table></div>`;
+  const rising = new Set(data.rising || []);
+  const abnormal = data.signals.filter((s) => s.state === "BREACH" || rising.has(s.id));
+  if (!abnormal.length) return signalTable(data.signals, rising);
+  const rest = data.signals.filter((s) => !abnormal.includes(s));
+  return `${signalTable(abnormal, rising)}<details><summary>其余 ${rest.length} 项信号</summary>${signalTable(rest, rising)}</details>`;
+}
+
+/** 异常的主要来源：哪个接口、下游、连接池或实例；同一来源的多项异常合并成一行。 */
+function hotspotTable(data) {
+  const sources = new Map();
+  for (const h of data?.hotspots || []) {
+    const signal = data.signals.find((s) => s.id === h.signal);
+    const key = h.by + " " + h.name;
+    const source = sources.get(key) || { by: h.by, name: h.name, facts: [], perSecond: null };
+    // 实例状态的标题写的是“最差的一个”，这里已经指明是哪个实例，只写状态。
+    source.facts.push(`<span class="${data.breaches.includes(h.signal) ? "signal-hit" : ""}">${h.signal === "up" ? "" : esc(signal?.title || h.signal)}
+      ${esc(signalValue(h.value, signal?.unit || ""))}</span>`);
+    source.perSecond ??= h.perSecond;
+    sources.set(key, source);
+  }
+  if (!sources.size) return "";
+  const rows = [...sources.values()].map((s) => `<tr><th scope="row"><small>${esc(s.by)}</small><br>${esc(s.name)}</th>
+    <td class="facts">${s.facts.join("<br>")}</td><td>${s.perSecond == null ? "—" : esc(signalValue(s.perSecond, "次/秒"))}</td></tr>`);
+  return `<div class="signal-table live-signals" tabindex="0" role="region" aria-label="异常的主要来源">
+    <table><thead><tr><th>主要来源</th><th>异常</th><th>请求量</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
 }
 
 function signalReview(run) {

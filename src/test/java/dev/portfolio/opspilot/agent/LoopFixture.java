@@ -35,7 +35,7 @@ final class LoopFixture implements AutoCloseable {
     );
     when(lab.trace("window", "trace")).thenReturn(new LabService.Trace("trace", since, 20, "OK", List.of()));
     engine = new AgentEngine(
-      new AgentSettings("", "", "mock", rounds, calls, 60, ""),
+      new AgentSettings("", "", "mock", rounds, calls, 60, 22, ""),
       new BaselineGateway(json),
       null,
       tools,
@@ -43,6 +43,10 @@ final class LoopFixture implements AutoCloseable {
       lab,
       json
     );
+  }
+
+  LabScope scope() {
+    return new LabScope(lab, tools, "window", null);
   }
 
   Investigation run(List<MockGateway.Step> script) {

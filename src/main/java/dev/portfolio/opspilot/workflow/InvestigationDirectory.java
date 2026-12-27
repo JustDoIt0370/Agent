@@ -13,7 +13,15 @@ public class InvestigationDirectory {
   public record Conclusion(String causeCode) {}
 
   @JsonIgnoreProperties(ignoreUnknown = true)
-  public record Entry(String id, Instant createdAt, String question, String mode, String status, Conclusion diagnosis) {}
+  public record Entry(
+    String id,
+    Instant createdAt,
+    String windowId,
+    String question,
+    String mode,
+    String status,
+    Conclusion diagnosis
+  ) {}
 
   private final DocumentStore store;
   private long revision = -1;

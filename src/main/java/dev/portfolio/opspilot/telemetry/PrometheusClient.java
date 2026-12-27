@@ -2,15 +2,11 @@ package dev.portfolio.opspilot.telemetry;
 
 import com.fasterxml.jackson.databind.*;
 import dev.portfolio.opspilot.runtime.ResourceShutdown;
-import java.io.ByteArrayOutputStream;
 import java.net.*;
 import java.net.http.*;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.*;
-import java.util.concurrent.*;
-import java.util.concurrent.Flow;
 
 /** Float-sample query adapter. No remote write, admin API, redirects, or caller-provided URL. */
 public class PrometheusClient implements AutoCloseable {
@@ -22,8 +18,7 @@ public class PrometheusClient implements AutoCloseable {
   public record Result(String status, List<Series> series, List<String> warnings, boolean truncated, String message) {}
 
   private final ObjectMapper json;
-  private final String base;
-  private final String token;
+  private final Endpoint endpoint;
   private final HttpClient client = HttpClient.newBuilder()
     .connectTimeout(Duration.ofSeconds(3))
     .followRedirects(HttpClient.Redirect.NEVER)
@@ -31,40 +26,15 @@ public class PrometheusClient implements AutoCloseable {
 
   public PrometheusClient(ObjectMapper json, String base, String token) {
     this.json = json;
-    this.base = base == null ? "" : base.strip().replaceAll("/+$", "");
-    this.token = token == null ? "" : token.strip();
-    if (!this.base.isEmpty()) {
-      URI uri;
-      try {
-        uri = URI.create(this.base);
-      } catch (RuntimeException e) {
-        throw new IllegalArgumentException("Prometheus 地址无效");
-      }
-      if (
-        !Set.of("http", "https").contains(uri.getScheme()) ||
-        uri.getHost() == null ||
-        uri.getUserInfo() != null ||
-        uri.getQuery() != null ||
-        uri.getFragment() != null ||
-        uri.getPort() > 65535
-      ) throw new IllegalArgumentException("Prometheus 地址应为无凭据和查询参数的 HTTP(S) 地址");
-      if (
-        !this.token.isEmpty() &&
-        uri.getScheme().equals("http") &&
-        !Set.of("localhost", "127.0.0.1", "[::1]", "::1").contains(uri.getHost())
-      ) throw new IllegalArgumentException("非回环地址使用 Bearer Token 时必须配置 HTTPS");
-      if (this.token.chars().anyMatch(Character::isISOControl)) throw new IllegalArgumentException(
-        "Prometheus Token 格式无效"
-      );
-    }
+    this.endpoint = new Endpoint("Prometheus", base, token);
   }
 
   public boolean configured() {
-    return !base.isEmpty();
+    return endpoint.configured();
   }
 
   public String host() {
-    return configured() ? URI.create(base).getHost() : "";
+    return configured() ? URI.create(endpoint.base()).getHost() : "";
   }
 
   public Result query(String expression, long start, long end, int step, boolean range) {
@@ -74,14 +44,9 @@ public class PrometheusClient implements AutoCloseable {
       URLEncoder.encode(expression, StandardCharsets.UTF_8) +
       "&timeout=4s&limit=21" +
       (range ? "&start=" + start + "&end=" + end + "&step=" + step : "&time=" + end);
-    var request = HttpRequest.newBuilder(
-      URI.create(base + "/api/v1/" + (range ? "query_range" : "query") + "?" + parameters)
-    )
-      .timeout(Duration.ofSeconds(5))
-      .header("Accept", "application/json");
-    if (!token.isEmpty()) request.header("Authorization", "Bearer " + token);
+    var request = endpoint.get("/api/v1/" + (range ? "query_range" : "query") + "?" + parameters).timeout(Duration.ofSeconds(5));
     try {
-      var response = client.send(request.GET().build(), info -> new BoundedBody());
+      var response = client.send(request.build(), info -> new BoundedBody(1024 * 1024));
       if (response.statusCode() != 200) return error(
         "Prometheus 返回 HTTP " + response.statusCode() + "；请检查地址、认证及查询配置"
       );
@@ -170,55 +135,11 @@ public class PrometheusClient implements AutoCloseable {
   }
 
   private String redact(String value) {
-    return token.isEmpty() ? value : value.replace(token, "[redacted]");
+    return endpoint.token().isEmpty() ? value : value.replace(endpoint.token(), "[redacted]");
   }
 
   private static Result error(String message) {
     return new Result("ERROR", List.of(), List.of(), false, message);
-  }
-
-  /** Cancel before allocating more than 1 MiB of response body. */
-  private static final class BoundedBody implements HttpResponse.BodySubscriber<byte[]> {
-
-    private final CompletableFuture<byte[]> result = new CompletableFuture<>();
-    private final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-    private Flow.Subscription subscription;
-
-    @Override
-    public CompletionStage<byte[]> getBody() {
-      return result;
-    }
-
-    @Override
-    public void onSubscribe(Flow.Subscription subscription) {
-      this.subscription = subscription;
-      subscription.request(1);
-    }
-
-    @Override
-    public void onNext(List<ByteBuffer> items) {
-      for (var item : items) {
-        if ((long) buffer.size() + item.remaining() > 1024 * 1024) {
-          subscription.cancel();
-          result.completeExceptionally(new IllegalStateException("Response too large"));
-          return;
-        }
-        byte[] bytes = new byte[item.remaining()];
-        item.get(bytes);
-        buffer.writeBytes(bytes);
-      }
-      subscription.request(1);
-    }
-
-    @Override
-    public void onError(Throwable error) {
-      result.completeExceptionally(error);
-    }
-
-    @Override
-    public void onComplete() {
-      result.complete(buffer.toByteArray());
-    }
   }
 
   @Override

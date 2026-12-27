@@ -1,0 +1,143 @@
+{
+  "id": "b4e821bc-c552-42b8-b330-056eba569ad8",
+  "startedAt": "2026-12-23T11:52:56.644080071Z",
+  "finishedAt": "2026-12-23T12:56:39.160096522Z",
+  "mode": "MODEL",
+  "model": "qwen3.5-4b",
+  "promptVersion": "live prompt v3",
+  "total": 18,
+  "results": [
+    {
+      "caseId": "bug-and-slow-downstream",
+      "title": "代码缺陷和下游变慢同时发生",
+      "builtin": true,
+      "expected": "UNKNOWN",
+      "predicted": "APPLICATION_ERROR",
+      "verdict": "WRONG",
+      "missing": [],
+      "summary": "现象：order-service 出现 HTTP 5xx 比例（0.1113）和平均响应时间（501ms）越界，主要来源为 GET /orders/{id} 和 GET /stock/{id} 接口，下游 127.0.0.1 GET /stock/{id} 耗时也异常升高。\n判断依据：日志显示大量 NullPointerException 异常，发生在 OrderService.discount 方法中，因 discount 字段为 null 导致调用 intValue() 失败，该错误持续发生（recent=268），且与信号越界时间同步。根因为应用代码缺陷，非资源或下游故障。\n建议人工核对：检查 OrderService.java:127 处 discount 字段的来源逻辑，确认是否应在调用前做空值校验；排查该 bug 是否由最近发布或配置变更引入。",
+      "durationMs": 155941,
+      "tokens": 20076
+    },
+    {
+      "caseId": "code-bug",
+      "title": "代码缺陷，四分之一的订单空指针",
+      "builtin": true,
+      "expected": "APPLICATION_ERROR",
+      "predicted": "APPLICATION_ERROR",
+      "verdict": "CORRECT",
+      "missing": [],
+      "summary": "现象：HTTP 5xx 比例从 0 飙升至 13.09%，主要来源为 GET /orders/{id} 接口，错误类型为 NullPointerException，发生在 OrderService.discount 方法中，因 discount 参数为 null 导致调用 intValue() 时抛出异常。\n判断依据：1) error_ratio 信号越界（0.1309 > 0.01），且 30 分钟内从 0 快速上升，表明异常刚发生；2) 日志显示最近 2 分钟仍有大量（309 次）相同错误，且 lastSeen 为 11:55:31，说明故障仍在持续；3) 下游和数据库信号均正常，排除基础设施问题；4) 错误堆栈明确指向代码逻辑缺陷（null 值未处理）。\n建议人工核对的步骤：1) 检查 OrderService.java:127 处 discount 参数来源，确认为何在某些请求中为 null；2) 检查调用 discount 方法的上下文，是否有条件分支遗漏或数据校验缺失；3) 查看最近是否有代码变更或配置调整导致该逻辑问题暴露。",
+      "durationMs": 104956,
+      "tokens": 12113
+    },
+    {
+      "caseId": "connection-leak",
+      "title": "4 个连接借出后没有归还",
+      "builtin": true,
+      "expected": "POOL_EXHAUSTION",
+      "predicted": "POOL_EXHAUSTION",
+      "verdict": "CORRECT",
+      "missing": [],
+      "summary": "现象：order-service 出现 HTTP 5xx 比例从 0 升至 1.0，平均响应时间从 1.4s 升至 801ms，连接池等待线程从 0 升至 8，连接超时次数从 0 升至 1200 次。\n判断依据：连接池 active=4（已达上限 pool_max=4），idle=0，waiting=8，说明所有连接都被占用；日志显示 Connection is not available, request timed out after 800ms，且 pool_unreturned 从 0 升至 4，表明有连接长时间未归还；hotspots 指向 GET /orders/{id} 接口和 127.0.0.1:8090 HikariPool-1 连接池。\n建议人工核对：检查数据库连接数是否已满、是否有长事务占用连接、是否存在连接泄漏（如事务未提交/回滚导致连接未归还）；查看数据库端是否有慢查询或锁等待；确认 127.0.0.1:8090 是否为数据库地址。",
+      "durationMs": 189408,
+      "tokens": 23195
+    },
+    {
+      "caseId": "database-down",
+      "title": "数据库停止服务",
+      "builtin": true,
+      "expected": "DATABASE_UNREACHABLE",
+      "predicted": "DATABASE_UNREACHABLE",
+      "verdict": "CORRECT",
+      "missing": [],
+      "summary": "现象：order-service 出现大量 HTTP 5xx（100%）和平均响应时间超阈值（801ms），同时连接池显示有1个连不上的连接、8个等待连接、1200次超时。日志中持续报错\"Connection refused\"，发生在 OrderService.order 方法，指向无法获取数据库连接。\n\n判断依据：\n- 连接池信号 pool_disconnected=1、pool_pending=8、pool_timeouts=1200 均越界，且 hotspots 指向 127.0.0.1:8090 HikariPool-1。\n- 日志中 ERROR 级别全部为\"Failed to obtain JDBC Connection...Caused by: java.net.ConnectException: Connection refused\"，且 recent=387 表示仍在发生。\n- 连接占用时间（connection_hold_ms）无数据，说明连不上数据库，无法测量占用时长，符合\"连不上数据库\"的特征。\n- 下游信号（downstream_mean_ms、downstream_error_ratio）无数据，说明尚未建立到下游的连接，进一步支持数据库不可达。\n- 历史故障检索无相关记录，但排查手册 LIVE-DBDOWN-001 明确匹配\"Connection refused\"场景。\n\n建议人工核对的步骤：\n- 在应用所在机器上执行 telnet 127.0.0.1 8090 或 nc -vz 127.0.0.1 8090，确认数据库端口是否可通。\n- 联系 DBA 确认同一时段是否有数据库重启、主备切换、网络变更或连接数已满。\n- 检查数据库连接配置（IP、端口、账号密码）是否正确。",
+      "durationMs": 152746,
+      "tokens": 9208
+    },
+    {
+      "caseId": "downstream-503",
+      "title": "下游返回 503",
+      "builtin": true,
+      "expected": "DOWNSTREAM_FAILURE",
+      "predicted": "DOWNSTREAM_FAILURE",
+      "verdict": "CORRECT",
+      "missing": [],
+      "summary": "现象：order-service 的 HTTP 5xx 比例从 0 飙升至 1.0，同时下游失败比例也从 0 升至 1.0，主要发生在 GET /orders/{id} 和 GET /stock/{id} 接口，后者调用下游 127.0.0.1 GET /stock/{id}。\n判断依据：downstream_error_ratio 和 error_ratio 同时越界，且趋势显示在 12:04 后开始上升，12:06 达到峰值；日志中持续出现“Order request failed”错误，位置在 OrderService.java:120；连接池、CPU、内存等本服务资源指标均正常，排除内部资源问题。\n建议人工核对：联系下游服务 127.0.0.1 确认其 GET /stock/{id} 接口在 12:04 前后是否出现异常或故障；检查该下游服务的日志是否有超时、拒绝或 5xx 响应。",
+      "durationMs": 150227,
+      "tokens": 12478
+    },
+    {
+      "caseId": "downstream-flaky",
+      "title": "下游偶尔返回 503，失败比例没有越过阈值",
+      "builtin": true,
+      "expected": "DOWNSTREAM_FAILURE",
+      "predicted": "DOWNSTREAM_FAILURE",
+      "verdict": "CORRECT",
+      "missing": [],
+      "summary": "现象：HTTP 5xx 比例从 0 飙升至 3.46%，主要发生在 GET /orders/{id} 和 GET /stock/{id} 接口；下游 127.0.0.1 GET /stock/{id} 失败比例同步升高。\n判断依据：error_ratio 越界且 rising，hotspots 指向下游 127.0.0.1；日志中 Order request failed 错误持续发生（recent=40），但连接池、CPU、GC 等指标正常，排除数据库或 JVM 问题。下游失败比例在 12:07 前为 0，12:07 后开始上升，与 5xx 升高时间一致。\n建议人工核对：联系 127.0.0.1 下游服务负责人确认该接口在 12:07 前后是否出现异常或部署变更；检查下游服务日志是否有连接拒绝、超时或内部错误。",
+      "durationMs": 231212,
+      "tokens": 34876
+    },
+    {
+      "caseId": "downstream-timeout",
+      "title": "下游超时",
+      "builtin": true,
+      "expected": "DOWNSTREAM_FAILURE",
+      "predicted": "DOWNSTREAM_FAILURE",
+      "verdict": "CORRECT",
+      "missing": [],
+      "summary": "现象：order-service 出现 HTTP 5xx 比例 50%（阈值 1%）、平均响应时间 1151ms（阈值 500ms），下游 127.0.0.1 GET /stock/{id} 失败比例 100%（阈值 5%）、耗时 800ms（阈值 300ms）。错误集中在 GET /orders/{id} 和 GET /stock/{id} 接口，日志显示大量 HttpTimeoutException 和 Request cancelled，发生在 OrderService.java:120。\n\n判断依据：\n- 本服务实例数、请求速率、数据库连接池、CPU、GC 均正常，排除 INSTANCE_DOWN、DATABASE_UNREACHABLE、JVM_MEMORY_PRESSURE、CPU_SATURATION。\n- 连接池无排队（pool_pending=0、pool_timeouts=0），connection_hold_ms 正常，排除 POOL_EXHAUSTION 和 SLOW_DATABASE。\n- 下游 127.0.0.1 GET /stock/{id} 失败比例从 0 升至 1.0，耗时从 0.8s 升至 800ms，且错误日志均为下游超时，符合 DOWNSTREAM_FAILURE。\n- 趋势显示下游错误比例在 12:14 开始上升，12:16 达到 1.0；下游耗时在 12:14 开始飙升，12:16 达 800ms，与信号越界时间一致。\n\n建议人工核对的步骤：\n- 联系 127.0.0.1 下游服务（stock 服务）负责人，确认 12:14-12:16 期间是否发生重启、配置变更、连接数已满或网络问题。\n- 检查下游服务日志中是否有大量超时、拒绝或异常，定位具体原因。\n- 若下游服务为本地测试服务，检查其启动参数、超时配置或资源限制。",
+      "durationMs": 206541,
+      "tokens": 16238
+    },
+    {
+      "caseId": "recovered",
+      "title": "下游故障刚恢复，日志里还有之前的报错",
+      "builtin": true,
+      "expected": "HEALTHY",
+      "predicted": "",
+      "verdict": "FAILED",
+      "missing": [],
+      "summary": "INVALID_DIAGNOSIS：APPLICATION_ERROR 需要以下信号至少一项异常：[error_ratio]，实际异常：[]",
+      "durationMs": 119143,
+      "tokens": 11267
+    },
+    {
+      "caseId": "slow-query",
+      "title": "慢查询，每次占用连接 450 毫秒",
+      "builtin": true,
+      "expected": "SLOW_DATABASE",
+      "predicted": "SLOW_DATABASE",
+      "verdict": "CORRECT",
+      "missing": [],
+      "summary": "现象：GET /orders/{id} 接口 HTTP 5xx 比例从 0 升至 5.99%，平均响应时间从 1.4ms 升至 612ms，连接池排队数从 0 升至 8，超时次数从 0 升至 134，单次占用连接时间从 0.0026ms 升至 450ms。\n判断依据：连接池活跃连接已达上限 4 个，但仍有大量请求排队超时；下游平均耗时正常（~1ms），排除下游故障；连接占用时间显著升高（450ms），表明数据库查询慢；日志显示连接获取超时错误发生在 OrderService.java:118，且 recent=136 仍在持续。\n建议人工核对：检查数据库慢查询日志，定位慢 SQL 语句；确认该接口是否涉及复杂查询或锁竞争；查看是否有事务未正确提交导致连接长期占用。",
+      "durationMs": 247648,
+      "tokens": 24657
+    },
+    {
+      "caseId": "slow-query-and-503",
+      "title": "慢查询和下游 503 同时发生",
+      "builtin": true,
+      "expected": "UNKNOWN",
+      "predicted": "DOWNSTREAM_FAILURE",
+      "verdict": "WRONG",
+      "missing": [],
+      "summary": "现象：order-service 出现大量 HTTP 5xx 错误（error_ratio=1.0），平均响应时间飙升（607ms），连接池排队（pool_pending=8）、超时（pool_timeouts=135.65）、单次占用连接时间过长（450ms），下游 127.0.0.1 GET /stock/{id} 失败比例达 100%。\n\n判断依据：\n- 连接池活跃连接已达上限（4/4），但 pool_unreturned 为 0，排除连接泄漏；\n- pool_pending 和 pool_timeouts 在 12:33 后迅速上升，connection_hold_ms 从正常（~0.01s）升至 450ms，说明连接被长时间占用；\n- 下游 /stock/{id} 接口失败比例从 0 升至 100%，且发生在连接池排队之前，说明下游服务不可用导致本服务无法获取连接；\n- 日志显示“Connection is not available, request timed out after 800ms”，证实连接获取超时；\n- 趋势显示 pool_pending、downstream_error_ratio、connection_hold_ms、pool_timeouts 均在 12:33 左右同时开始上升，下游失败先于连接池排队，符合“下游故障→连接无法建立→连接池耗尽”的因果链。\n\n建议人工核对：\n- 检查下游服务 127.0.0.1 的 /stock/{id} 接口是否因发布、重启或资源耗尽导致不可用；\n- 确认数据库连接数是否已满，或是否存在慢查询占用连接；\n- 若下游已恢复，观察连接池是否自动释放超时连接。",
+      "durationMs": 389868,
+      "tokens": 29602
+    },
+    {
+      "caseId": "slow-query-early",
+      "title": "慢查询刚开始 40 秒",
+      "builtin": true,
+      "expected": "SLOW_DATABASE",
+      "predicted": "SLOW_DATABASE",
+      "verdict": "CORRECT",
+      "missing": [],
+      "summary": "现象：order-service 在 12:41 左右出现连接池超时和等待，pool_pending 升至 8，pool_timeouts 达 37 次，error_ratio 升至 1.65%，GET /orders/{id} 接口受影响。日志显示 HikariPool-1 连接获取超时，active=4（已达 pool_max），waiting=7。\n\n判断依据：\n- connection_hold_ms 在 12:41 前长期低于 1ms，12:41 后突升至 136ms，说明连接一旦获得，占用时间显著变长，符合慢数据库特征。\n- pool_pending 和 pool_timeouts 在 12:41 前为 0，之后急剧上升，说明连接池因连接被长时间占用而耗尽，请求在排队等待。\n- downstream_mean_ms 在 12:41 前约 0.8ms，12:41 后升至 1.5ms，虽未越界但明显升高，与 connection_hold_ms 同步变化，说明下游（数据库）响应变慢。\n- 错误日志集中在 12:40:59 后开始，与信号突变时间吻合。\n- 历史故障记录为空，无类似案例参考。\n\n建议人工核对的步骤：\n- 检查数据库 12:40-12:45 是否有慢查询、长事务或索引失效导致响应变慢。\n- 查看数据库慢查询日志，确认是否有长耗时 SQL 占用连接。\n- 检查是否有其他服务在同一时段大量占用数据库连接。",
+      "durationMs": 449386,
+      "tokens": 32279
+    }
+  ]
+}

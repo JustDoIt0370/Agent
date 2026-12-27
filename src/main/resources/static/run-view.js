@@ -2,13 +2,24 @@
 function isLive(run) {
   return run.windowId.startsWith("live:");
 }
+function serviceName(run) {
+  return run.windowId.slice(5);
+}
+/** “健康”是实验室场景的名称；对真实服务只能说这次没有发现异常。 */
+function causeName(run) {
+  const code = run.diagnosis.causeCode;
+  return isLive(run) && code === "HEALTHY" ? "未发现异常" : names[code] || code;
+}
 function liveProgress(run) {
-  const service = run.windowId.slice(5);
   const next =
     run.status === "COMPLETED"
-      ? "只读诊断已完成。请核对证据，再按手册由值班人员处理；OpsPilot 不会修改该服务。"
-      : run.status === "FAILED" ? "调查已停止，请核对错误信息。" : "正在读取指标与日志。";
-  return `<div class="panel workflow"><h3>真实服务 · ${esc(service)}</h3><p>${esc(next)}</p></div>`;
+      ? "只读诊断已完成。请核对证据，再按排查步骤由值班人员处理；OpsPilot 不会修改该服务。"
+      : run.status === "FAILED" ? "调查已停止，请核对错误信息。"
+      : run.steps.length ? "正在读取指标与日志。" : "等待开始。告警刚触发时先等数据更新，避免混入故障之前的请求。";
+  const again = ["COMPLETED", "FAILED"].includes(run.status)
+    ? `<button data-live-run="${esc(serviceName(run))}" data-live-mode="${esc(run.mode)}">重新诊断</button>` : "";
+  return `<div class="panel workflow"><h3>${esc(serviceName(run))}</h3><p>${esc(next)}</p>
+    <div class="actions"><button type="button" data-view="live">返回服务值班</button>${again}</div></div>`;
 }
 function runProgress(run, receipt, isCurrent, expired) {
   if (isLive(run)) return liveProgress(run);
@@ -92,16 +103,16 @@ const toolNames = {
   get_service_signals: "服务信号",
   get_signal_trend: "信号趋势",
   query_service_logs: "应用日志",
+  search_past_incidents: "历史故障",
 };
 function observationSummary(e) {
   const d = e.data;
-  if (e.tool === "get_service_signals") return liveSignals(d);
-  if (e.tool === "query_service_logs" && Array.isArray(d.topErrors))
-    return (
-      '<div class="evidence-summary"><span>' + esc(d.note) + "</span>" +
-      d.topErrors.map((x) => "<span>" + esc(x.count) + " 次 · " + esc(x.message.slice(0, 120)) + "</span>").join("") +
-      "</div>"
-    );
+  if (e.tool === "get_service_signals") return hotspotTable(d) + liveSignals(d);
+  if (e.tool === "get_signal_trend" && Array.isArray(d.points)) return `<div data-trend-evidence="${esc(e.id)}"></div>`;
+  if (e.tool === "query_service_logs" && Array.isArray(d.topErrors)) return logSummary(d);
+  if (e.tool === "search_runbooks" && Array.isArray(d))
+    return `<p>${d.length ? "命中 " + d.map((b) => esc(b.title)).join("；") : "没有相关手册"}</p>`;
+  if (e.tool === "search_past_incidents" && Array.isArray(d)) return pastIncidents(d);
   if (e.tool === "get_metrics")
     return `<div class="evidence-summary">
       <span>${esc(d.samples)} 个请求</span><span>P95 ${esc(d.p95Ms)}ms</span>
@@ -124,9 +135,9 @@ function observationSummary(e) {
           (x) =>
             '<div class="span-row"><span>' +
             esc(x.name) +
-            '</span><div class="span-bar"><i style="width:' +
+            '</span><div class="span-bar"><i data-share="' +
             Math.max(1, (x.durationMs / max) * 100).toFixed(1) +
-            '%"></i></div><strong>' +
+            '"></i></div><strong>' +
             esc(x.durationMs) +
             "ms</strong></div>",
         )
@@ -143,6 +154,45 @@ function observationSummary(e) {
       "</div>"
     );
   return "";
+}
+function logSummary(logs) {
+  const errors = logs.topErrors.map((x) => `<li><b>${x.recent ? "最近 2 分钟 " + esc(x.recent) + " 次" : "最近 2 分钟没有再出现"}</b>
+    <small>· 合计 ${esc(x.count)} 次</small><br>${esc(x.message)}</li>`);
+  return `<p class="muted">${esc(logs.note)}</p>${errors.length ? `<ul class="findings">${errors.join("")}</ul>` : ""}`;
+}
+function pastIncidents(items) {
+  if (!items.length) return "<p>没有确认过的同类故障。</p>";
+  return `<ul class="findings">${items.map((p) => `<li><a href="#console?run=${encodeURIComponent(p.runId)}">
+    ${esc(new Date(p.reviewedAt).toLocaleDateString())} · ${esc(names[p.actualCause] || "其他原因")}</a><br>${esc(p.resolution)}</li>`).join("")}</ul>`;
+}
+/** 手册正文只用到标题、有序列表、无序列表和段落四种格式。 */
+function runbookText(body) {
+  return body
+    .split(/\n{2,}|\n(?=#)/)
+    .map((block) => {
+      const lines = block.trim().split("\n");
+      const heading = lines[0].startsWith("#") ? `<h4>${esc(lines.shift().replace(/^#+\s*/, ""))}</h4>` : "";
+      const list = (tag, marker) => `${heading}<${tag}>${lines.map((l) => "<li>" + esc(l.replace(marker, "")) + "</li>").join("")}</${tag}>`;
+      if (!lines.length) return heading;
+      if (lines.every((l) => /^\d+\.\s/.test(l))) return list("ol", /^\d+\.\s*/);
+      if (lines.every((l) => /^[-*]\s/.test(l))) return list("ul", /^[-*]\s*/);
+      return `${heading}<p>${esc(lines.join(" "))}</p>`;
+    })
+    .join("");
+}
+/** 结论对应的排查步骤直接展开，值班人员不用再去别处找。 */
+function liveManual(run) {
+  const book = liveBooks.find((b) => b.id === run.diagnosis?.runbookId);
+  if (!book) return "";
+  return `<div class="panel manual"><h3>排查步骤</h3><p class="muted">${esc(book.id)} · ${esc(book.title)}</p>${runbookText(book.body)}</div>`;
+}
+/** 真实服务的结论每行是一类信息，全部显示，并突出行首的名称。 */
+function liveConclusion(summary) {
+  return summary
+    .split("\n")
+    .filter((line) => line.trim())
+    .map((line) => "<p>" + esc(line).replace(/^([^：，。]{2,14})(（[^）]*）)?：/, "<b>$1</b>$2：") + "</p>")
+    .join("");
 }
 function diagnosisText(summary) {
   if (summary.length <= 420) return "<p>" + esc(summary) + "</p>";
@@ -199,7 +249,9 @@ function renderRun(run, receipt, context) {
   const key = JSON.stringify([run, receipt, context, isCurrent, expired]);
   if (key === signature) return;
   signature = key;
+  const live = isLive(run);
   const sameRun = $("investigation").dataset.runId === run.id;
+  const drafts = sameRun ? [$("liveQuestions"), $("liveReview")].filter(Boolean) : [];
   const onlyCited = sameRun && $("onlyCited")?.checked;
   const focusId = sameRun && $("investigation").contains(document.activeElement) ? document.activeElement.id : null;
   const expanded = new Set(
@@ -215,11 +267,12 @@ function renderRun(run, receipt, context) {
     run.mode === "BASELINE" ? "规则基线（无模型调用）" : context?.recorded ? context.model : "历史模型配置未留档";
   $("runProgress").innerHTML = runProgress(run, receipt, isCurrent, expired);
   const handoff = d?.causeCode === "UNKNOWN";
-  const title = d ? (handoff ? "转人工排查" : names[d.causeCode] || d.causeCode)
+  const title = d ? (handoff ? "转人工排查" : causeName(run))
     : run.status === "FAILED" ? "调查未能完成" : "正在收集诊断证据";
   const status = runStatus(run, receipt);
   $("investigation").innerHTML = `
     ${recoveryComparison(run, receipt)}
+    <div>
     <div class="panel">
       <div class="result-meta">
         <span class="badge">${esc(run.mode === "MODEL" ? "模型 Agent" : "规则基线")}</span>
@@ -241,7 +294,7 @@ function renderRun(run, receipt, context) {
       <details><summary>查看工具执行过程 · ${run.steps.length} 步</summary>
         ${run.steps.map(stepCard).join("")}</details>
       <div class="run-actions">
-        ${isLive(run) ? "" : `<a href="/compare-runs.html?a=${encodeURIComponent(run.id)}">对比或复查本次调查</a>`}
+        ${live ? "" : `<a href="/compare-runs.html?a=${encodeURIComponent(run.id)}">对比或复查本次调查</a>`}
         ${context?.sourceRunId ? `<a href="/#console?run=${encodeURIComponent(context.sourceRunId)}">查看来源调查</a>
           <a href="/compare-runs.html?a=${encodeURIComponent(context.sourceRunId)}&amp;b=${encodeURIComponent(run.id)}">与来源对比</a>` : ""}
         <a href="/handoff.html?run=${encodeURIComponent(run.id)}">值班交接记录</a>
@@ -249,29 +302,28 @@ function renderRun(run, receipt, context) {
         <a href="/api/investigations/${encodeURIComponent(run.id)}/bundle">下载 JSON 证据包</a>
       </div>
     </div>
-    <div class="panel"><h3>证据档案 <span class="badge">${run.evidence.length} 项</span></h3>
+    ${live ? liveManual(run) + '<div id="liveQuestions"></div><div id="liveReview"></div>' : ""}
+    </div>
+    <div id="evidenceFiles" class="panel"><h3>证据档案 <span class="badge">${run.evidence.length} 项</span></h3>
       ${citedCount ? `<label class="evidence-filter"><input id="onlyCited" type="checkbox">
         只看结论引用（${citedCount} 项）</label>` : ""}
       ${run.evidence.map((e) => evidenceCard(run.id, e, cited.has(e.id))).join("")}
     </div>`;
   $("investigation").dataset.runId = run.id;
+  for (const draft of live ? drafts : []) $(draft.id).replaceWith(draft);
+  for (const box of $("investigation").querySelectorAll("[data-trend-evidence]")) drawTrend(box, run);
+  for (const bar of $("investigation").querySelectorAll("[data-share]")) bar.style.width = bar.dataset.share + "%";
   const filter = $("onlyCited");
   if (filter) {
     filter.checked = Boolean(onlyCited);
     const apply = () => {
-      for (const card of $("investigation").querySelectorAll('[data-cited="false"]')) card.hidden = filter.checked;
+      for (const card of $("evidenceFiles").querySelectorAll('[data-cited="false"]')) card.hidden = filter.checked;
     };
     filter.onchange = apply;
     apply();
   }
   $("investigation").querySelectorAll("button[data-open-evidence]").forEach((button) => {
-    button.onclick = () => {
-      const details = $(button.dataset.openEvidence);
-      if (!details || !$("investigation").contains(details)) return;
-      details.open = true;
-      details.querySelector("summary").focus();
-      details.scrollIntoView({ block: "nearest" });
-    };
+    button.onclick = () => openEvidence(button.dataset.openEvidence);
   });
   $("investigation")
     .querySelectorAll("details[data-evidence-id]")
@@ -283,12 +335,32 @@ function renderRun(run, receipt, context) {
   if (focusId) $(focusId)?.focus({ preventScroll: true });
 }
 
+/** 展开一项证据并滚动到它；被“只看结论引用”隐藏时先取消筛选。 */
+function openEvidence(id) {
+  const details = $(id);
+  if (!details || !$("investigation").contains(details)) return;
+  if (details.closest("[hidden]")) $("onlyCited").click();
+  // 追问时读取的数据收在外层的折叠里。
+  for (let parent = details; parent; parent = parent.parentElement.closest("details")) parent.open = true;
+  details.querySelector("summary").focus();
+  details.scrollIntoView({ block: "nearest" });
+}
+
+/** 阈值取自同一次调查的信号快照。 */
+function drawTrend(box, run) {
+  const trend = run.evidence.find((e) => e.id === box.dataset.trendEvidence).data;
+  const snapshot = run.evidence.find((e) => e.tool === "get_service_signals")?.data;
+  const threshold = snapshot?.signals?.find((s) => s.id === trend.signal)?.threshold;
+  box.replaceChildren(trendChart(trend, threshold, box.clientWidth));
+}
+
 function runStatus(run, receipt) {
   if (receipt) return repairLabels[receipt.status] || receipt.status;
   if (run.status === "FAILED") return "请核对错误信息和已收集的证据。";
   if (!run.diagnosis) return "工具执行结果会随调查进度更新。";
   if (run.diagnosis.causeCode === "UNKNOWN") return "请人工复核异常及其原因。当前结论未提出修复动作。";
-  if (isLive(run) && run.diagnosis.causeCode !== "HEALTHY") return "已找到排查方向，请值班人员核对后处理。";
+  if (isLive(run)) return run.diagnosis.causeCode === "HEALTHY"
+    ? "最近 2 分钟没有信号越过阈值。" : "已找到排查方向，请值班人员核对后处理。";
   if (run.diagnosis.actionKey === "NONE") return "本次窗口满足健康条件，无需修复。";
   return "已找到排查方向，等待人工审核";
 }
@@ -305,17 +377,18 @@ function citationButton(run, id) {
 function diagnosisCard(run, receipt, eligible, isCurrent, expired) {
   const diagnosis = run.diagnosis;
   const book = books.find((entry) => entry.id === diagnosis.runbookId);
-  const manual = book ? `<a href="${esc(RunbookBrowser.url(book.id, run.id))}">查看手册 ${esc(book.id)}</a>`
+  const manual = isLive(run) ? ""
+    : book ? `<a href="${esc(RunbookBrowser.url(book.id, run.id))}">查看手册 ${esc(book.id)}</a>`
     : diagnosis.runbookId && diagnosis.runbookId !== "NONE"
-      ? `<small>${isLive(run) ? "参考手册" : "历史手册"} ${esc(diagnosis.runbookId)}${isLive(run) ? "，正文见手册证据" : " 未收录"}</small>` : "";
+      ? `<small>历史手册 ${esc(diagnosis.runbookId)} 未收录</small>` : "";
   const label = !isCurrent ? "历史窗口已失效" : expired ? "审批已过期，请重新诊断" : "审核修复建议";
   const button =
     diagnosis.actionKey !== "NONE" && !receipt
       ? `<br><button id="repair" class="primary" data-eligible="${eligible}" ${eligible ? "" : "disabled"}>${label}</button>`
       : "";
   return `<div class="diagnosis">
-    <span class="badge">证据支持度自评 ${Math.round(diagnosis.confidence * 100)}%</span>
-    ${diagnosisText(diagnosis.summary)}
+    ${run.mode === "MODEL" && !run.error ? `<span class="badge">模型自评把握 ${Math.round(diagnosis.confidence * 100)}%</span>` : ""}
+    ${isLive(run) ? liveConclusion(diagnosis.summary) : diagnosisText(diagnosis.summary)}
     <div class="evidence-citations" role="group" aria-label="结论引用的证据">
       ${[...new Set(diagnosis.evidenceIds || [])].map((id) => citationButton(run, id)).join("")}</div>
     ${manual}
@@ -345,7 +418,7 @@ function stepCard(step) {
       ? "用量计入本轮模型响应"
       : `输入 ${audit.inputTokens ?? "未提供"} / 输出 ${audit.outputTokens ?? "未提供"} tokens`;
   return `<div class="step"><b>${esc(step.kind === "DIAGNOSIS" ? "诊断结论已提交" : step.title)}</b>
-    <small>${audit ? `第 ${audit.round} 轮 · ` : ""}${esc(new Date(step.timestamp).toLocaleTimeString())} ·
+    <small>${audit ? (audit.round ? `第 ${audit.round} 轮 · ` : "调查开始时 · ") : ""}${esc(new Date(step.timestamp).toLocaleTimeString())} ·
       ${esc(step.tool)} ${esc(step.evidenceId)} · ${step.durationMs}ms · ${esc(usage)}</small>
     <p>${esc(step.detail || "")}</p>
     ${

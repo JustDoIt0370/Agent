@@ -2,6 +2,7 @@ package dev.portfolio.opspilot.agent;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
+import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.tool.ToolCallback;
 
 /**
@@ -28,6 +29,16 @@ public interface InvestigationScope {
 
   /** 每轮和每次工具调用前后检查：调查对象是否仍然有效。 */
   default void requireActive() {}
+
+  /** 每次调查必做的查询：由程序直接执行，结果附在问题后面，模型不必为此多花一轮；不计入轮次和工具预算。 */
+  default List<AssistantMessage.ToolCall> openingCalls() {
+    return List.of();
+  }
+
+  /** 单次工具结果返回给模型的最大字符数；完整结果始终留档。 */
+  default int outputLimit() {
+    return ToolOutput.LIMIT;
+  }
 
   JsonNode execute(String tool, JsonNode args, List<Investigation.Evidence> evidence);
 

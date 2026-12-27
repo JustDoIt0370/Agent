@@ -4,14 +4,13 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
-import java.util.regex.Pattern;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.stereotype.Component;
 
 /**
  * 真实服务的排查手册：内置 live-runbooks/*.md，可用 live.runbook-dir 指向团队自己的目录；编号相同时以团队手册为准。
  *
- * <p>检索使用 BM25。英文按单词、中文按相邻两字切分，不依赖分词库，也不调用 embedding 服务。
+ * <p>检索见 {@link TextSearch}。
  */
 @Component
 public class LiveRunbooks {
@@ -20,14 +19,8 @@ public class LiveRunbooks {
 
   public record Hit(String id, String cause, String title, double score, String content) {}
 
-  private record Indexed(Runbook book, Map<String, Integer> terms, int length) {}
-
-  private static final double K1 = 1.2;
-  private static final double B = 0.75;
-  private static final Pattern WORD = Pattern.compile("[a-z0-9_]+|[\\u4e00-\\u9fff]+");
-
-  private final List<Indexed> index;
-  private final double averageLength;
+  private final List<Runbook> books;
+  private final TextSearch<Runbook> index;
 
   public LiveRunbooks(LiveSettings settings) {
     var books = new TreeMap<String, Runbook>();
@@ -47,62 +40,40 @@ public class LiveRunbooks {
     } catch (IOException e) {
       throw new IllegalArgumentException("无法读取排查手册目录，请检查 live.runbook-dir", e);
     }
-    index = books.values().stream().map(LiveRunbooks::index).toList();
-    averageLength = index.stream().mapToInt(Indexed::length).average().orElse(1);
+    this.books = List.copyOf(books.values());
+    // 标题与分类重复一次，相当于提高权重。
+    index = new TextSearch<>(this.books, b -> b.title() + " " + b.cause() + " " + b.title() + " " + b.body());
   }
 
   public List<Runbook> all() {
-    return index.stream().map(Indexed::book).toList();
+    return books;
   }
 
   public Optional<Runbook> find(String id) {
-    return all()
+    return books
       .stream()
       .filter(b -> b.id().equals(id))
       .findFirst();
   }
 
-  /** 最多返回 3 本；没有任何词命中时返回空列表，不用无关手册凑数。 */
+  /** 最多返回 3 本；没有任何词命中时返回空列表。 */
   public List<Hit> search(String query) {
-    var terms = new LinkedHashSet<>(tokens(query));
     return index
+      .search(query, 3)
       .stream()
-      .map(d -> new Hit(d.book().id(), d.book().cause(), d.book().title(), score(d, terms), d.book().body()))
-      .filter(h -> h.score() > 0)
-      .sorted(Comparator.comparingDouble(Hit::score).reversed())
-      .limit(3)
+      .map(h -> new Hit(h.item().id(), h.item().cause(), h.item().title(), h.score(), h.item().body()))
       .toList();
   }
 
-  private double score(Indexed doc, Set<String> query) {
-    double total = 0;
-    for (String term : query) {
-      int frequency = doc.terms().getOrDefault(term, 0);
-      if (frequency == 0) continue;
-      long containing = index.stream().filter(d -> d.terms().containsKey(term)).count();
-      double idf = Math.log(1 + (index.size() - containing + 0.5) / (containing + 0.5));
-      total += (idf * frequency * (K1 + 1)) / (frequency + K1 * (1 - B + (B * doc.length()) / averageLength));
-    }
-    return Math.round(total * 1000) / 1000.0;
-  }
-
-  private static Indexed index(Runbook book) {
-    var terms = new HashMap<String, Integer>();
-    // 标题与分类重复一次，相当于提高权重。
-    var tokens = tokens(book.title() + " " + book.cause() + " " + book.title() + " " + book.body());
-    tokens.forEach(t -> terms.merge(t, 1, Integer::sum));
-    return new Indexed(book, terms, tokens.size());
-  }
-
-  static List<String> tokens(String text) {
-    var result = new ArrayList<String>();
-    var matcher = WORD.matcher(text.toLowerCase(Locale.ROOT));
-    while (matcher.find()) {
-      String word = matcher.group();
-      if (word.charAt(0) < 0x4e00 || word.length() == 1) result.add(word);
-      else for (int i = 0; i + 1 < word.length(); i++) result.add(word.substring(i, i + 2));
-    }
-    return result;
+  /** 同一分类有多本手册时，选与描述最接近的一本。 */
+  public Optional<Runbook> forCause(LiveCause cause, String description) {
+    var candidates = books.stream().filter(b -> b.cause().equals(cause.name())).toList();
+    return new TextSearch<>(candidates, b -> b.title() + " " + b.body())
+      .search(description, 1)
+      .stream()
+      .map(TextSearch.Hit::item)
+      .findFirst()
+      .or(() -> candidates.stream().findFirst());
   }
 
   /** 文件以三行头信息开始：id、cause、title；空行之后是正文。 */

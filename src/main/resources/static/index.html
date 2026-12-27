@@ -5,8 +5,9 @@
   <meta name="theme-color" content="#f5f7fb" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>OpsPilot · Java 故障诊断</title>
-  <link rel="stylesheet" href="/style.css?v=workspace-2" />
+  <link rel="stylesheet" href="/style.css?v=workspace-3" />
   <link rel="stylesheet" href="/evidence-review.css?v=2" />
+  <link rel="stylesheet" href="/live.css?v=2" />
   <link rel="stylesheet" href="/report-reader.css?v=2" />
   <link rel="stylesheet" href="/bundle-reader.css?v=1" />
   <link rel="stylesheet" href="/archive.css" />
@@ -19,31 +20,23 @@
           <p>服务诊断工作空间</p>
         </div>
       </div>
-      <div class="nav-label">工作空间</div>
       <nav>
-        <button data-view="console">
-          <span class="nav-icon">▦</span>
-          诊断工作台
-        </button>
+        <span class="nav-label">真实服务</span>
         <button data-view="live">
           <span class="nav-icon" aria-hidden="true">◉</span>
           服务值班
-        </button>
-        <button data-view="archive">
-          <span class="nav-icon" aria-hidden="true">◷</span>
-          调查历史
         </button>
         <button data-view="telemetry">
           <span class="nav-icon">◎</span>
           外部观测
         </button>
         <a class="nav-page" href="/access-logs.html"><span class="nav-icon" aria-hidden="true">≋</span> 访问日志</a>
-        <span class="nav-label">诊断工具</span>
-        <a class="nav-page" href="/lab-recipes.html"><span class="nav-icon" aria-hidden="true">☷</span> 故障配方</a>
-        <button data-view="model">
-          <span class="nav-icon">◇</span>
-          模型接入
+        <span class="nav-label">故障实验室</span>
+        <button data-view="console">
+          <span class="nav-icon">▦</span>
+          诊断工作台
         </button>
+        <a class="nav-page" href="/lab-recipes.html"><span class="nav-icon" aria-hidden="true">☷</span> 故障配方</a>
         <button data-view="books">
           <span class="nav-icon">▧</span>
           排查手册
@@ -56,13 +49,22 @@
           <span class="nav-icon">✓</span>
           场景评测
         </button>
+        <button data-view="reports">
+          <span class="nav-icon" aria-hidden="true">▤</span>
+          评测报告
+        </button>
+        <span class="nav-label">通用</span>
+        <button data-view="archive">
+          <span class="nav-icon" aria-hidden="true">◷</span>
+          调查历史
+        </button>
         <button data-view="bundles">
           <span class="nav-icon" aria-hidden="true">▥</span>
           证据包复盘
         </button>
-        <button data-view="reports">
-          <span class="nav-icon" aria-hidden="true">▤</span>
-          评测报告
+        <button data-view="model">
+          <span class="nav-icon">◇</span>
+          模型接入
         </button>
       </nav>
       <div class="foot">
@@ -103,7 +105,7 @@
         <button id="retryConnection">重试连接</button>
       </div>
       <section id="console">
-        <div class="target-summary">
+        <div class="target-summary lab-only">
           <div>
             <b>当前目标 · checkout-service</b>
             <p>本机演练服务 · 下方场景会实际改变 JDBC / HTTP 请求行为。外部服务需另行接入。</p>
@@ -118,15 +120,15 @@
             </details>
           </div>
         </div>
-        <div id="metrics" class="metrics"></div>
-        <div class="section-title">
+        <div id="metrics" class="metrics lab-only"></div>
+        <div class="section-title lab-only">
           <div>
             <h3>选择排查场景</h3>
             <p class="muted section-caption">注入本地故障后，使用所选引擎开始调查。</p>
           </div>
           <button id="healthy">恢复健康窗口</button>
         </div>
-        <div class="scenarios">
+        <div class="scenarios lab-only">
           <button data-scenario="SLOW_SQL">
             <b>SQL 延迟</b>
             <span>查询执行等待，观察数据库耗时</span>
@@ -143,7 +145,7 @@
             <em>注入并诊断 →</em>
           </button>
         </div>
-        <div class="panel question">
+        <div class="panel question lab-only">
           <label for="question">调查目标</label>
           <textarea id="question" rows="2" maxlength="800">
 检查当前服务的异常，定位原因并提供带证据的修复建议。</textarea>
@@ -182,11 +184,47 @@
           <button id="reloadLive">刷新</button>
         </div>
         <p class="muted">对已接入的真实服务做只读诊断：读取 Prometheus 指标和应用日志，给出结论与排查步骤，不执行任何修复。</p>
-        <div id="liveStatus" class="panel" role="status"></div>
+        <div class="live-status">
+          <span id="liveStatus" role="status"></span>
+          <button id="testNotification" hidden>发送测试通知</button>
+        </div>
         <div class="section-title"><h3>已接入的服务</h3></div>
         <div id="liveServices"></div>
         <div class="section-title"><h3>告警事件</h3></div>
         <div id="liveIncidents"></div>
+        <div class="section-title"><h3>每日巡检</h3><button id="startInspection">立即巡检</button></div>
+        <div id="liveInspection" class="panel" aria-live="polite"></div>
+        <div class="section-title"><h3>诊断效果</h3></div>
+        <div id="liveQuality" class="panel"></div>
+        <div class="section-title">
+          <h3>回放评测</h3>
+          <div class="actions">
+            <button id="replayRules">用规则重跑</button>
+            <button id="replayModel">用模型重跑</button>
+            <button id="replayStop" hidden>停止</button>
+          </div>
+        </div>
+        <div class="panel">
+          <div id="replaySummary" aria-live="polite"></div>
+          <details id="replayDetails" hidden>
+            <summary>逐题对照</summary>
+            <div id="replayMatrix"></div>
+            <div id="replayConclusion" aria-live="polite"></div>
+          </details>
+        </div>
+        <div class="section-title"><h3>排查手册</h3></div>
+        <div id="liveBooks" class="panel manual"></div>
+        <div id="liveMcp" hidden>
+          <div class="section-title"><h3>接入 AI 编程工具</h3></div>
+          <div class="panel">
+            <p>
+              在 Claude Code、Cursor 等支持 MCP 的工具里，可以直接问“order-service 为什么报错，帮我看看代码哪里有问题”。
+              它会从这里查询线上的信号、日志和诊断结论，再对照你本地的源码。全部只读。
+            </p>
+            <p>Claude Code 执行一次下面的命令即可；其他工具填写同一个地址，传输方式选 Streamable HTTP。</p>
+            <pre><code id="mcpCommand"></code></pre>
+          </div>
+        </div>
       </section>
       <section id="telemetry" hidden>
         <div class="section-title">
@@ -299,13 +337,16 @@
       </div>
     </dialog>
     <script src="/runbook-browser.js"></script>
-    <script src="/app.js?v=live-1"></script>
+    <script src="/app.js?v=live-3"></script>
     <script src="/telemetry.js?v=2"></script>
-    <script src="/signal-review.js?v=2"></script>
-    <script src="/run-view.js?v=3"></script>
-    <script src="/live.js?v=1"></script>
+    <script src="/signal-review.js?v=3"></script>
+    <script src="/trend-chart.js?v=1"></script>
+    <script src="/run-view.js?v=5"></script>
+    <script src="/live-questions.js?v=1"></script>
+    <script src="/live.js?v=3"></script>
+    <script src="/live-replay.js?v=1"></script>
     <script src="/report-reader.js?v=2"></script>
     <script src="/bundle-reader.js?v=1"></script>
-    <script src="/archive.js"></script>
+    <script src="/archive.js?v=2"></script>
   </body>
 </html>

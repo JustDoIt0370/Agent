@@ -15,6 +15,16 @@ groups:
         for: 15s
         labels: { severity: warning }
         annotations: { summary: '平均响应时间超过 300ms' }
+      - alert: HeapPressure
+        expr: jvm_memory_usage_after_gc > 0.85
+        for: 15s
+        labels: { severity: warning }
+        annotations: { summary: 'GC 后堆占用超过 85%' }
+      - alert: HighCpu
+        expr: avg_over_time(system_cpu_usage[1m]) > 0.85
+        for: 15s
+        labels: { severity: warning }
+        annotations: { summary: 'CPU 使用率超过 85%' }
       - alert: InstanceDown
         expr: up == 0
         for: 15s

@@ -37,7 +37,8 @@ public class SpringAiGateway implements ModelGateway, AutoCloseable {
     }
     client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     var factory = new JdkClientHttpRequestFactory(client);
-    factory.setReadTimeout(Duration.ofSeconds(50));
+    // 至少 50 秒，留给连接检测；单轮等待上限更长时随之放宽。
+    factory.setReadTimeout(Duration.ofSeconds(Math.max(50, settings.roundTimeoutSeconds())));
     var api = OpenAiApi.builder()
       .baseUrl(settings.baseUrl())
       .apiKey(settings.apiKey())

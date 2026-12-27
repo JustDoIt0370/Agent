@@ -1,13 +1,18 @@
 # 复制为 live-services.yml 并填写，重启后生效。真实文件不会提交到 Git。
 live:
-  # 同一批到达的告警、反复抖动的同名告警，在这段时间内共用一次调查
+  # 恢复后又触发的同名告警，在这段时间内先沿用刚才的结论；到时还没有恢复，就重新诊断
   cooldown-minutes: 5
+  # 告警触发后等多久再读取数据，其间到达的告警共用一次调查；太短时数据里还混有故障之前的请求
+  settle-seconds: 60
+  # 每天几点巡检全部服务，不填则不自动巡检
+  inspection-time: "09:00"
   services:
     - name: order-service
       # Prometheus 抓取配置中的 job_name，不填则与 name 相同
       job: order-service
-      # 应用日志文件，不填则只看指标
+      # 应用日志文件，不填则只看指标；日志在 Loki 里时改填 log-query，并在 .env.local 里填 LOKI_BASE_URL
       log-file: examples/order-service/logs/order-service.log
+      # log-query: '{app="order-service"}'
       owner: 订单组
       # 不填的阈值使用默认值；请按服务平时的水平调整
       slo:
@@ -17,3 +22,4 @@ live:
         downstream-mean-ms: 300
         downstream-error-ratio: 0.05
         heap-after-gc-ratio: 0.85
+        cpu-usage-ratio: 0.85

@@ -23,9 +23,12 @@ const names = {
   DOWNSTREAM_TIMEOUT: "下游超时",
   UNKNOWN: "转人工排查",
   INSTANCE_DOWN: "实例不可达",
+  DATABASE_UNREACHABLE: "数据库连不上",
   SLOW_DATABASE: "数据库慢",
   DOWNSTREAM_FAILURE: "下游异常",
   JVM_MEMORY_PRESSURE: "JVM 内存压力",
+  CPU_SATURATION: "CPU 打满",
+  APPLICATION_ERROR: "应用报错",
 };
 const pageNames = {
   console: "诊断工作台",
@@ -109,7 +112,9 @@ function view(name, updateUrl = true) {
     }
   }
   if (!Object.hasOwn(pageNames, name)) name = "console";
-  if (name === "console" && current && current.id !== selected) {
+  // 从导航回到工作台时回到实验室的最近一次调查，不停留在真实服务的结果上。
+  if (name === "console" && !query && current && current.id === selected && isLive(current)) selected = undefined;
+  if (name === "console" && (current ? current.id !== selected : !selected)) {
     current = undefined;
     approval = undefined;
     signature = "";
@@ -118,21 +123,31 @@ function view(name, updateUrl = true) {
     $("runProgress").textContent = "";
   }
   for (const id of Object.keys(pageNames)) $(id).hidden = id !== name;
-  document.querySelector(".hero").hidden = !["console", "eval"].includes(name);
+  // 从值班页打开的调查一定属于真实服务；其余情况等调查加载后由 showRunKind 更正。
+  const live = name === "live" || (name === "console" && !!selected && $("console").classList.contains("live-run"));
+  showRunKind(live, name);
+  const hash = "#" + name + (name === "console" && selected ? "?run=" + encodeURIComponent(selected) : "");
+  if (updateUrl && location.hash !== hash) history.pushState(null, "", hash);
+  if (name === "books") RunbookBrowser.render(books, query);
+  if (name === "console") refresh().catch(showConnectionError);
+  const loaders = { live: window.loadLive, archive: window.loadArchive, telemetry: loadTelemetry, model: loadModel, jvm: loadJvm };
+  if (loaders[name]) loaders[name]().catch((e) => ($("notice").textContent = e.message));
+}
+/** 真实服务的诊断结果与实验室共用一个页面，但不显示故障注入、实验室指标和引擎选择。 */
+function showRunKind(live, page = Object.keys(pageNames).find((id) => !$(id).hidden)) {
+  $("console").classList.toggle("live-run", live);
+  const result = live && page === "console";
+  document.querySelector(".hero").hidden = result || !["console", "eval"].includes(page);
   document.querySelectorAll("nav [data-view]").forEach((button) => {
-    const active = button.dataset.view === name;
+    const active = button.dataset.view === (result ? "live" : page);
     button.classList.toggle("active", active);
     if (active) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
+  const title = result ? "诊断结果" : pageNames[page];
   $("pageContext").textContent =
-    ({ telemetry: "Prometheus 外部观测", live: "真实服务" }[name] || "本地故障实验室") + " / " + pageNames[name];
-  document.title = pageNames[name] + " · OpsPilot";
-  const hash = "#" + name + (name === "console" && selected ? "?run=" + encodeURIComponent(selected) : "");
-  if (updateUrl && location.hash !== hash) history.pushState(null, "", hash);
-  if (name === "books") RunbookBrowser.render(books, query);
-  const loaders = { live: window.loadLive, archive: window.loadArchive, telemetry: loadTelemetry, model: loadModel, jvm: loadJvm };
-  if (loaders[name]) loaders[name]().catch((e) => ($("notice").textContent = e.message));
+    (page === "telemetry" ? "Prometheus 外部观测" : live ? "真实服务" : "本地故障实验室") + " / " + title;
+  document.title = title + " · OpsPilot";
 }
 window.addEventListener("popstate", () => view(location.hash.slice(1), false));
 window.addEventListener("hashchange", () => view(location.hash.slice(1), false));
@@ -278,23 +293,10 @@ async function refreshState() {
   updateActionAvailability();
   if (!$("console").hidden) {
     const runs = await api("/investigations?view=summary");
-    if (!selected && runs.length) selected = runs[0].id;
-    const historyHTML = runs.length
-      ? runs
-          .map(
-            (r) =>
-              '<option value="' +
-              esc(r.id) +
-              '">' +
-              esc(new Date(r.createdAt).toLocaleTimeString()) +
-              " · " +
-              esc(r.diagnosis ? names[r.diagnosis.causeCode] : runLabels[r.status] || r.status) +
-              "</option>",
-          )
-          .join("")
-      : "<option>尚无记录</option>";
-    if ($("history").innerHTML !== historyHTML) $("history").innerHTML = historyHTML;
-    if (selected) $("history").value = selected;
+    if (!selected) selected = runs.find((r) => !isLive(r))?.id;
+    drawHistory(runs);
+    if (!selected) $("investigation").innerHTML =
+      '<div class="panel empty">还没有调查。选择上面的一个故障场景开始，指标来自本机真实的 JDBC 和 HTTP 请求。</div>';
     if (selected) {
       const id = selected;
       try {
@@ -306,7 +308,12 @@ async function refreshState() {
         if (id === selected) {
           current = run;
           approval = receipt.approval;
+          if (isLive(run)) await loadLiveBooks();
+          if (id !== selected) return;
+          showRunKind(isLive(run));
+          drawHistory(runs);
           renderRun(current, approval, context);
+          if (isLive(run)) Promise.all([mountQuestions(run), mountReview(run)]).catch((error) => ($("notice").textContent = error.message));
         }
       } catch (error) {
         if (error.status !== 404) throw error;
@@ -354,6 +361,23 @@ async function refreshState() {
       )
       .join("");
   }
+}
+/** 历史下拉框只列同一类调查：实验室的，或真实服务的。 */
+function drawHistory(runs) {
+  const live = $("console").classList.contains("live-run");
+  const shown = runs.filter((r) => isLive(r) === live);
+  const html = shown.length
+    ? shown
+        .map((r) => {
+          const time = new Date(r.createdAt);
+          const label = [live ? serviceName(r) : "", live ? time.toLocaleString() : time.toLocaleTimeString(),
+            r.diagnosis ? causeName(r) : runLabels[r.status] || r.status];
+          return `<option value="${esc(r.id)}">${esc(label.filter(Boolean).join(" · "))}</option>`;
+        })
+        .join("")
+    : "<option>尚无记录</option>";
+  if ($("history").innerHTML !== html) $("history").innerHTML = html;
+  if (selected) $("history").value = selected;
 }
 function refresh() {
   if (!refreshPromise)

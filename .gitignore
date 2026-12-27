@@ -16,3 +16,4 @@ __pycache__/
 
 .local/
 live-services.yml
+tools/

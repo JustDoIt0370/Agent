@@ -76,6 +76,7 @@ class GatewayToolIsolationTest {
         8,
         12,
         60,
+        22,
         "{\"enable_thinking\":false}"
       );
       try (var gateway = new SpringAiGateway(settings, json)) {

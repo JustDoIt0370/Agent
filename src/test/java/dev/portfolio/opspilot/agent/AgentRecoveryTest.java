@@ -155,6 +155,50 @@ class AgentRecoveryTest {
   }
 
   @Test
+  void aConclusionIsAcceptedAfterTheLastAllowedQuery() {
+    // observations() 正好查询 3 次。
+    try (var f = new LoopFixture(8, 3)) {
+      var script = f.observations();
+      script.add((m, e) -> f.finish(e));
+      assertThat(f.run(script).status()).isEqualTo("COMPLETED");
+    }
+  }
+
+  /** 模型超时或不可用时，真实服务的诊断由规则接手，沿用已经采集的证据。 */
+  @Test
+  void rulesTakeOverWithTheSameEvidenceWhenTheModelFails() {
+    try (var f = new LoopFixture()) {
+      var model = new MockGateway(
+        List.of((m, e) -> LoopFixture.call("get_metrics", "{}"), (m, e) -> {
+          throw new IllegalStateException("503 from provider");
+        })
+      );
+      var result = f.engine.execute(f.engine.prepare("window", "BASELINE", "x"), model, new BaselineGateway(f.json), f.scope());
+      assertThat(result.status()).isEqualTo("COMPLETED");
+      assertThat(result.diagnosis().causeCode()).isEqualTo("HEALTHY");
+      assertThat(result.error()).startsWith("模型没有完成诊断").contains("由规则给出").doesNotContain("503");
+      assertThat(result.evidence()).extracting(Investigation.Evidence::id).doesNotHaveDuplicates();
+      assertThat(result.inputTokens()).isNull();
+      verify(f.lab, times(1)).metrics("window", f.since);
+    }
+  }
+
+  @Test
+  void rulesDoNotTakeOverWhenNothingCouldBeRead() {
+    try (var f = new LoopFixture()) {
+      var model = new MockGateway(List.of((m, e) -> {
+        throw new IllegalStateException("down");
+      }));
+      ModelGateway rules = (m, e) -> {
+        throw new AssertionError("没有证据时不应换用规则");
+      };
+      var result = f.engine.execute(f.engine.prepare("window", "BASELINE", "x"), model, rules, f.scope());
+      assertThat(result.status()).isEqualTo("FAILED");
+      assertThat(result.error()).startsWith("模型调用失败");
+    }
+  }
+
+  @Test
   void windowInvalidationIsFatalEvenWhenToolThrows() {
     try (var f = new LoopFixture()) {
       doAnswer(invocation -> {

@@ -1,0 +1,250 @@
+.live-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.live-run .lab-only {
+  display: none;
+}
+.live-run .investigation {
+  align-items: start;
+}
+.live-run .diagnosis p b {
+  color: #315a9e;
+}
+.service h3 {
+  margin-bottom: 0;
+}
+.state {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 6px;
+  border-left: 3px solid #8b99ad;
+  background: #eef1f6;
+  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
+}
+/* 窄屏上横向滚动，不把每个单元格挤成一列字。 */
+.wide {
+  min-width: 640px;
+}
+.checks th {
+  white-space: nowrap;
+}
+#liveQuality .muted {
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+.state-good {
+  border-color: #0aac23;
+  background: #e8f7ea;
+}
+.state-watch {
+  border-color: #fbb315;
+  background: #fff6df;
+}
+.state-bad {
+  border-color: #dc3c3d;
+  background: #fdecec;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+.tile {
+  padding: 12px 14px;
+  background: #f5f8fd;
+  border-radius: 8px;
+}
+.tile small,
+.tile strong {
+  display: block;
+}
+.tile strong {
+  font-size: 22px;
+  font-weight: 650;
+}
+.live-signals .text-button {
+  padding: 0;
+  text-align: left;
+}
+.live-signals td:not(.facts) {
+  white-space: nowrap;
+}
+.manual ol,
+.manual ul {
+  padding-left: 22px;
+}
+.manual li,
+.findings li {
+  margin: 8px 0;
+}
+.findings {
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.manual > details:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.manual h4 {
+  margin-top: 16px;
+}
+.review label {
+  display: block;
+  margin-bottom: 14px;
+  font-weight: 600;
+}
+.review :is(select, textarea) {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  font-weight: 400;
+}
+.review [role="status"] {
+  margin: 12px 0 0;
+}
+.questions [role="status"] {
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+.findings-table p {
+  margin: 0 0 6px;
+}
+#live .table-scroll + p {
+  margin-top: 14px;
+}
+#live .section-title .actions {
+  margin: 0;
+}
+@media (max-width: 700px) {
+  .findings-table {
+    min-width: 0;
+  }
+  .findings-table thead {
+    display: none;
+  }
+  .findings-table :is(tr, th, td) {
+    display: block;
+    width: auto;
+  }
+  .findings-table :is(th, td) {
+    padding: 4px 0;
+    border: 0;
+  }
+  .findings-table tr {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+  }
+}
+.questions ol {
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.questions ol > li {
+  margin-bottom: 16px;
+}
+.answer {
+  margin-top: 6px;
+  padding: 2px 14px 12px;
+  border-left: 3px solid #c9d7f2;
+  overflow-wrap: anywhere;
+}
+.answer ul {
+  padding-left: 20px;
+}
+.text-button.inline {
+  padding: 0;
+  font: inherit;
+  text-decoration: underline;
+}
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0;
+}
+.suggestions button {
+  padding: 5px 12px;
+  font-size: 13px;
+}
+.questions form {
+  display: flex;
+  gap: 12px;
+  align-items: end;
+}
+.questions label {
+  flex: 1;
+  font-weight: 600;
+}
+.questions input {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  font-weight: 400;
+}
+.ranges {
+  display: flex;
+  gap: 6px;
+  margin-top: 16px;
+}
+.ranges button {
+  padding: 4px 10px;
+  font-size: 13px;
+}
+.ranges button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.trend-chart {
+  margin: 12px 0 0;
+}
+.trend-chart figcaption {
+  font-size: 13px;
+  color: var(--muted);
+}
+.trend-chart figcaption strong {
+  color: #172b4d;
+}
+.trend-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: pan-y;
+}
+.trend-chart svg:focus-visible {
+  outline: 3px solid #93b4ef;
+}
+.trend-chart text {
+  font-size: 12px;
+  fill: var(--muted);
+}
+.trend-chart path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.trend-chart circle {
+  fill: var(--accent);
+  stroke: #fff;
+  stroke-width: 2;
+}
+.trend-chart .grid {
+  stroke: #e6ebf3;
+}
+.trend-chart .guide {
+  stroke: #b7c3d6;
+}
+.trend-chart .limit {
+  stroke: #5c6c84;
+  stroke-dasharray: 5 4;
+}

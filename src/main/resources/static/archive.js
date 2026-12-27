@@ -7,7 +7,7 @@
     const query = keyword.value.toLowerCase().trim();
     const matches = entries.filter((r) => {
       const cause = r.diagnosis?.causeCode;
-      const terms = [r.id, r.question, cause, names[cause]].filter(Boolean).join(" ").toLowerCase();
+      const terms = [r.id, r.windowId, r.question, cause, r.diagnosis && causeName(r)].filter(Boolean).join(" ").toLowerCase();
       return (!modeFilter.value || r.mode === modeFilter.value)
         && (!statusFilter.value || r.status === statusFilter.value) && terms.includes(query);
     });
@@ -20,14 +20,17 @@
       link.href = "#console?run=" + encodeURIComponent(r.id);
       link.textContent = r.question || r.id;
       const info = document.createElement("p");
-      const cause = r.diagnosis?.causeCode;
       info.className = "muted";
-      info.textContent = [new Date(r.createdAt).toLocaleString(), r.mode === "BASELINE" ? "规则基线" : r.mode,
-        runLabels[r.status] || r.status, names[cause] || cause, r.id].filter(Boolean).join(" · ");
-      const pair = document.createElement("a");
-      pair.href = "/compare-runs.html?a=" + encodeURIComponent(r.id);
-      pair.textContent = "以此调查作对比";
-      row.append(link, info, pair);
+      info.textContent = [isLive(r) && "真实服务 " + serviceName(r), new Date(r.createdAt).toLocaleString(),
+        r.mode === "BASELINE" ? "规则基线" : r.mode, runLabels[r.status] || r.status,
+        r.diagnosis && causeName(r), r.id].filter(Boolean).join(" · ");
+      row.append(link, info);
+      if (!isLive(r)) {
+        const pair = document.createElement("a");
+        pair.href = "/compare-runs.html?a=" + encodeURIComponent(r.id);
+        pair.textContent = "以此调查作对比";
+        row.append(pair);
+      }
       list.append(row);
     }
     if (!matches.length) {
