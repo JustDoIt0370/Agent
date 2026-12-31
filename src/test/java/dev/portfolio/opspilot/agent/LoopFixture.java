@@ -6,6 +6,8 @@ import com.fasterxml.jackson.databind.*;
 import dev.portfolio.opspilot.eval.MockGateway;
 import dev.portfolio.opspilot.lab.*;
 import dev.portfolio.opspilot.workflow.DocumentStore;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Instant;
 import java.util.*;
 import org.springframework.ai.chat.messages.*;
@@ -19,6 +21,7 @@ final class LoopFixture implements AutoCloseable {
     .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
   final LabService lab = mock(LabService.class);
   final ToolExecutor tools = spy(new ToolExecutor(lab, new Runbooks(), json, mock(JvmInspector.class)));
+  final MeterRegistry meters = new SimpleMeterRegistry();
   final AgentEngine engine;
   final Instant since = Instant.parse("2026-01-01T00:00:00Z");
 
@@ -41,6 +44,7 @@ final class LoopFixture implements AutoCloseable {
       tools,
       mock(DocumentStore.class),
       lab,
+      new RunMetrics(meters),
       json
     );
   }

@@ -152,6 +152,23 @@ class LiveReplayTest {
     call("/live/replay", Map.of("mode", "GUESS"), 400);
   }
 
+  /** 点了开始马上又停止，评测可能还没有轮到执行。 */
+  @Test
+  void stoppingBeforeItBeginsDoesNotBlockTheNextRun() throws Exception {
+    var busy = new CountDownLatch(1);
+    replay.jobs.submit(() -> {
+      busy.await();
+      return null;
+    });
+    replay.start("BASELINE");
+    replay.stop();
+    busy.countDown();
+    for (int i = 0; i < 100 && replay.current().isPresent(); i++) Thread.sleep(50);
+    assertThat(replay.current()).isEmpty();
+    call("/live/replay", Map.of("mode", "BASELINE"), 200);
+    assertThat(finished().path("results")).hasSize(cases.builtin().size());
+  }
+
   /** 保存失败时这次的结果没有了，但不能从此一直显示“正在进行”。 */
   @Test
   void aReportThatCannotBeSavedDoesNotBlockTheNextRun() throws Exception {

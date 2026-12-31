@@ -1,12 +1,15 @@
 """Check that local configuration stays data and invalid input never gets echoed."""
+import os
 import re
 import sys
 import tempfile
 from pathlib import Path
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from run import ALLOWED, load_environment, prepare_runtime_jar
+import run
+from run import ALLOWED, load_environment, needs_build, prepare_runtime_jar
 
 
 class LocalEnvironmentTest(unittest.TestCase):
@@ -24,6 +27,42 @@ class LocalEnvironmentTest(unittest.TestCase):
             self.assertEqual(first.read_bytes(), b'first build')
             self.assertEqual(second.read_bytes(), b'next build')
             self.assertEqual(list((root / 'artifacts/runtime').glob('*.tmp')), [])
+
+    def test_rebuilds_only_when_sources_changed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            source = project / "src/main/App.java"
+            source.parent.mkdir(parents=True)
+            paths = [project / "pom.xml", source]
+            for path in paths:
+                path.write_text("x")
+            for path in [*paths, source.parent]:
+                os.utime(path, (100, 100))
+            jar = project / "app.jar"
+            self.assertTrue(needs_build(project, jar))
+            jar.write_text("x")
+            os.utime(jar, (200, 200))
+            self.assertFalse(needs_build(project, jar))
+            os.utime(source, (300, 300))
+            self.assertTrue(needs_build(project, jar))
+            source.unlink()
+            self.assertTrue(needs_build(project, jar))
+
+    def test_search_evaluation_never_uses_an_outdated_build(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "target").mkdir()
+            (root / "target/ops-pilot-1.0.0.jar").write_bytes(b"old")
+            started = []
+            with (
+                mock.patch.object(run, "ROOT", root), mock.patch.object(run.os, "chdir"),
+                mock.patch.object(run, "build", lambda root, jar, maven: jar.write_bytes(b"new")),
+                mock.patch.object(run.os, "execvpe", lambda name, command, env: started.append((Path(command[2]).read_bytes(), command[3]))),
+            ):
+                for arguments in (["--port", "18080"], ["--eval-search"]):
+                    with mock.patch.object(sys, "argv", ["run.py", *arguments]):
+                        run.main()
+            self.assertEqual(started, [(b"old", "--server.port=18080"), (b"new", "--eval-search")])
 
     def load(self, text, inherited=None):
         with tempfile.TemporaryDirectory() as directory:

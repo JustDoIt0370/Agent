@@ -206,7 +206,7 @@ final class LiveScope implements InvestigationScope {
       summary,
       confidence,
       cited.stream().map(Investigation.Evidence::id).toList(),
-      runbook(cause, args.path("runbookId").asText(""), summary),
+      runbook(cause, args.path("runbookId").asText(""), summary, evidence),
       "NONE"
     );
   }
@@ -253,22 +253,33 @@ final class LiveScope implements InvestigationScope {
     if (!roots.contains(cause)) throw new IllegalArgumentException(
       cause + " 在这里只是次生现象；按异常信号 " + abnormal + "，根因应为 " + roots
     );
-    if (cause == LiveCause.APPLICATION_ERROR && evidence.stream().noneMatch(LiveScope::hasOngoingError)) {
+    if (cause == LiveCause.APPLICATION_ERROR && ongoingErrors(evidence).isEmpty()) {
       throw new IllegalArgumentException("APPLICATION_ERROR 需要日志中有正在发生的错误，没有时应判为 UNKNOWN");
     }
   }
 
-  private static boolean hasOngoingError(Investigation.Evidence item) {
-    if (!item.tool().equals("query_service_logs")) return false;
-    for (var error : item.data().path("topErrors")) if (error.path("recent").asInt() > 0) return true;
-    return false;
+  /** 日志里正在发生的错误，次数多的在前。 */
+  private static List<String> ongoingErrors(List<Investigation.Evidence> evidence) {
+    var result = new ArrayList<String>();
+    for (var item : evidence) {
+      if (!item.tool().equals("query_service_logs")) continue;
+      for (var error : item.data().path("topErrors")) if (error.path("recent").asInt() > 0) result.add(error.path("message").asText());
+    }
+    return result;
   }
 
-  /** 手册编号填错或漏填时按分类补上，不为此退回重来；手册都来自本地目录，不会出现编造的编号。 */
-  private String runbook(LiveCause cause, String id, String summary) {
-    if (!cause.isFault()) return "NONE";
+  /** 手册编号填错或漏填时补上，不为此退回重来：先看日志里的报错对应哪本，再从同一分类里选。编号都来自本地目录，不会是编造的。 */
+  private String runbook(LiveCause cause, String id, String summary, List<Investigation.Evidence> evidence) {
+    // 原因不明时也可以有对应的手册，例如消息积压。
     if (runbooks.find(id).filter(b -> b.cause().equals(cause.name())).isPresent()) return id;
-    return runbooks.forCause(cause, summary).map(LiveRunbooks.Runbook::id).orElse("NONE");
+    if (!cause.isFault()) return "NONE";
+    return ongoingErrors(evidence)
+      .stream()
+      .flatMap(error -> runbooks.forError(cause, error).stream())
+      .findFirst()
+      .or(() -> runbooks.forCause(cause, summary))
+      .map(LiveRunbooks.Runbook::id)
+      .orElse("NONE");
   }
 
   private static Set<String> strings(JsonNode array) {

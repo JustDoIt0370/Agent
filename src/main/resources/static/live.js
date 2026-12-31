@@ -1,7 +1,9 @@
 "use strict";
 const verdicts = { CORRECT: "判断正确", WRONG: "判断错误", HANDED_OFF: "已转人工" };
+const bookSources = { KEYWORD: "关键词匹配", SEMANTIC: "意思相近", BOTH: "关键词和意思都匹配" };
 let liveServices = [];
 let liveBooks = [];
+let semanticSearch = false;
 
 /** 状态同时用图标和文字表示，不只靠颜色区分。 */
 function serviceState(snapshot) {
@@ -148,6 +150,31 @@ function inspectionView(state, notified) {
     ${report.unconfirmed ? `<p>过去 24 小时有 ${report.unconfirmed} 次诊断还没有确认实际原因。</p>` : ""}`;
 }
 
+function bookList(books) {
+  return books.map((b) => `<details><summary>${esc(b.title)}
+    <small>${esc(b.id)}${b.source ? " · " + bookSources[b.source] : ""}</small></summary>${runbookText(b.body ?? b.content)}</details>`).join("");
+}
+
+/** 只用关键词时换一种说法就可能找不到，要让人知道是没有配置，而不是没有手册。 */
+function bookResults(hits, semantic) {
+  const note = semantic ? "" : "没有配置向量模型，只按关键词查找，换一种说法可能找不到。";
+  return `<p class="muted">${hits.length ? "最相关的 " + hits.length + " 本：" : "没有找到相关的手册。"}${note}</p>${bookList(hits)}`;
+}
+
+/** 正确率要等人确认之后才有，这些数字当场就有。 */
+function usageView(rows) {
+  if (!rows.length) return "";
+  const share = (count, total) => (total ? count + "（" + Math.round((count / total) * 100) + "%）" : "—");
+  const seconds = (ms) => (ms / 1000).toFixed(1) + " 秒";
+  const cells = rows.map((r) => `<tr><th scope="row">${r.mode === "MODEL" ? "模型" : "规则"}</th><td>${r.runs}</td>
+    <td>${share(r.finished, r.runs)}</td><td>${r.mode === "MODEL" ? r.takenOver : "—"}</td><td>${r.failed}</td>
+    <td>${seconds(r.medianMs)} / ${seconds(r.p95Ms)}</td><td>${r.meanTokens ? r.meanTokens.toLocaleString() : "—"}</td>
+    <td>${share(r.toolErrors, r.toolCalls)}</td><td>${r.rejected}</td></tr>`);
+  return `<h4>运行情况</h4><div class="table-scroll"><table class="wide"><thead><tr><th>诊断方式</th><th>诊断次数</th><th>自己完成</th><th>由规则接手</th><th>没有结论</th>
+    <th>耗时中位数 / P95</th><th>平均 tokens</th><th>工具出错</th><th>结论被退回</th></tr></thead><tbody>${cells.join("")}</tbody></table></div>
+    <p class="muted">统计最近 100 次调查。由规则接手变多，先看模型是不是变慢或报错；工具出错变多，先看工具的参数说明；结论被退回变多，先看提示词。</p>`;
+}
+
 function qualityView(rows) {
   if (!rows.length) return "<p>还没有确认记录。打开一次诊断，填写实际原因后，这里会按诊断方式统计判断正确率。</p>";
   const cells = rows.map((r) => `<tr><th scope="row">${r.mode === "MODEL" ? "模型" : "规则"}</th><td>${r.reviewed}</td>
@@ -176,12 +203,13 @@ function statusLine(status) {
 async function loadLive() {
   // 是否配置了模型决定按钮状态；先取到它，避免卡片随后重建、收起已展开的内容。
   if (!overview) await refresh();
-  const [status, incidents, runs, quality, inspection, replays] = await Promise.all([
+  const [status, incidents, runs, quality, inspection, replays, usage] = await Promise.all([
     api("/live/status"), api("/live/incidents"), api("/investigations?view=summary"), api("/live/quality"), api("/live/inspection"),
-    api("/live/replay"), loadLiveBooks(),
+    api("/live/replay"), api("/live/usage"), loadLiveBooks(),
   ]);
   const ready = status.prometheusConfigured && status.services.length > 0;
   liveServices = status.services;
+  semanticSearch = status.semanticSearch;
   $("liveStatus").textContent = statusLine(status);
   $("testNotification").hidden = !status.notification.enabled;
   $("liveMcp").hidden = !status.mcpEnabled;
@@ -193,7 +221,7 @@ async function loadLive() {
     : '<div class="panel empty">暂无告警。</div>';
   $("liveInspection").innerHTML = inspectionView(inspection, status.notification.enabled);
   $("startInspection").disabled = !ready || inspection.running;
-  $("liveQuality").innerHTML = qualityView(quality);
+  $("liveQuality").innerHTML = usageView(usage) + "<h4>判断正确率</h4>" + qualityView(quality);
   drawReplay(replays, overview?.modelAvailable);
   if (ready) await Promise.all(status.services.map(drawHealth));
 }
@@ -203,9 +231,8 @@ window.loadLive = loadLive;
 async function loadLiveBooks() {
   if (liveBooks.length) return;
   liveBooks = await api("/live/runbooks");
-  $("liveBooks").innerHTML = liveBooks
-    .map((b) => `<details><summary>${esc(b.id)} · ${esc(b.title)}</summary>${runbookText(b.body)}</details>`)
-    .join("");
+  $("liveBookCount").textContent = "全部 " + liveBooks.length + " 本手册";
+  $("liveBooks").innerHTML = bookList(liveBooks);
 }
 
 async function startLive(service, mode) {
@@ -249,6 +276,15 @@ async function mountReview(run) {
 }
 
 $("reloadLive").onclick = () => loadLive().catch((e) => ($("notice").textContent = e.message));
+$("liveBookSearch").onsubmit = async (event) => {
+  event.preventDefault();
+  try {
+    const hits = await api("/live/runbooks/search?q=" + encodeURIComponent($("liveBookQuery").value));
+    $("liveBookResults").innerHTML = bookResults(hits, semanticSearch);
+  } catch (error) {
+    $("liveBookResults").textContent = error.message;
+  }
+};
 $("startInspection").onclick = () =>
   action(async () => {
     await api("/live/inspection", {});

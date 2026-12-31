@@ -44,7 +44,8 @@ public class DocumentStore {
     return jdbc.update("DELETE FROM documents WHERE kind='lab-recipe' AND id=?", id) > 0;
   }
 
-  long runRevision() {
+  /** 调查记录每次写入后加 1，用来判断缓存是否过期。 */
+  public long runRevision() {
     return runRevision.get();
   }
 

@@ -39,7 +39,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
 agent:
   api-key: ${AGENT_API_KEY:}
   base-url: ${AGENT_BASE_URL:https://api.openai.com}
@@ -49,6 +49,12 @@ agent:
   max-tool-calls: 12
   timeout-seconds: ${AGENT_TIMEOUT_SECONDS:60}
   round-timeout-seconds: ${AGENT_ROUND_TIMEOUT_SECONDS:22}
+# 向量模型，用于按意思检索手册和历史故障；不填 EMBEDDING_MODEL 时只用关键词。不填地址时，地址和密钥都与上面的模型相同
+embedding:
+  base-url: ${EMBEDDING_BASE_URL:}
+  api-key: ${EMBEDDING_API_KEY:}
+  model: ${EMBEDDING_MODEL:}
+  min-similarity: ${EMBEDDING_MIN_SIMILARITY:0.42}
 logging:
   level:
     root: INFO

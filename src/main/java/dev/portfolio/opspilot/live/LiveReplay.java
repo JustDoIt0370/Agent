@@ -80,7 +80,8 @@ public class LiveReplay {
   private final LiveRules rules;
   private final DocumentStore store;
   private final ObjectMapper json;
-  private final ExecutorService jobs = Executors.newSingleThreadExecutor(ResourceShutdown.threads("replay"));
+  /** 测试要先占住它，所以不是 private。 */
+  final ExecutorService jobs = Executors.newSingleThreadExecutor(ResourceShutdown.threads("replay"));
   private volatile Report current;
   /** 最近几次评测，新的在前。 */
   private volatile List<Report> finished = List.of();
@@ -144,7 +145,15 @@ public class LiveReplay {
 
   /** 停止后保留已经完成的部分。 */
   public synchronized void stop() {
-    if (running != null) running.cancel(true);
+    if (current == null) return;
+    String id = current.id();
+    running.cancel(true);
+    // 还没有轮到执行就取消的评测不会运行，也就不会自己收尾；排在它后面再检查一次。
+    jobs.execute(() -> release(id));
+  }
+
+  private synchronized void release(String id) {
+    if (current != null && current.id().equals(id)) current = null;
   }
 
   private void run(Map<LiveCase, Boolean> items) {

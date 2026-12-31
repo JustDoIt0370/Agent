@@ -12,6 +12,26 @@ import org.springframework.ai.chat.messages.*;
 class AgentAuditTest {
 
   @Test
+  void eachRunIsCountedByOutcomeAndToolResult() {
+    try (var f = new LoopFixture()) {
+      var script = f.observations();
+      script.add((m, e) -> LoopFixture.call("get_metrics", "{}"));
+      // 不存在的工具名不能成为标签的取值。
+      script.add((m, e) -> LoopFixture.call("restart_service", "{}"));
+      script.add((m, e) -> f.finish(e));
+      assertThat(f.run(script).status()).isEqualTo("COMPLETED");
+      f.run(List.of());
+      assertThat(f.meters.get("opspilot.investigation").tags("mode", "baseline", "outcome", "completed").timer().count()).isEqualTo(1);
+      assertThat(f.meters.get("opspilot.investigation").tags("outcome", "failed").timer().count()).isEqualTo(1);
+      assertThat(f.meters.get("opspilot.tokens").tags("type", "input").counter().count()).isEqualTo(60);
+      assertThat(f.meters.get("opspilot.tool.calls").tags("result", "ok").counter().count()).isEqualTo(3);
+      assertThat(f.meters.get("opspilot.tool.calls").tags("result", "cached").counter().count()).isEqualTo(1);
+      assertThat(f.meters.get("opspilot.tool.calls").tags("result", "invalid_arguments").counter().count()).isEqualTo(1);
+      assertThat(f.meters.getMeters().toString()).doesNotContain("restart_service");
+    }
+  }
+
+  @Test
   void oversizedOutputIsValidBoundedJsonWithStatisticsAndFullEvidenceRetained() {
     try (var f = new LoopFixture()) {
       var data = f.json.createArrayNode();

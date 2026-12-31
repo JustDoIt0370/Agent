@@ -11,7 +11,7 @@ const live = fs.readFileSync(path.join(folder, "live.js"), "utf8").split("functi
 const replay = fs.readFileSync(path.join(folder, "live-replay.js"), "utf8").split("let replayDrawn")[0].replace('"use strict";', "");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const page = vm.runInNewContext(
-  source + "\n" + live + "\n" + replay + "\n({ replaySummary, replayMatrix, liveSignals, hotspotTable, logSummary, runbookText, liveConclusion, causeName, serviceState, duration, waiting, answerText, checkTable, exchangeView, inspectionView, diagnosisCard })",
+  source + "\n" + live + "\n" + replay + "\n({ bookResults, usageView, replaySummary, replayMatrix, liveSignals, hotspotTable, logSummary, runbookText, liveConclusion, causeName, serviceState, duration, waiting, answerText, checkTable, exchangeView, inspectionView, diagnosisCard })",
   { esc, names: { HEALTHY: "健康", SLOW_DATABASE: "数据库慢" }, books: [] },
 );
 const text = (html) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
@@ -59,6 +59,20 @@ test("已经停止的错误会明确说明，不当成正在发生", () => {
 test("手册的标题、有序和无序列表都能正确显示", () => {
   const html = page.runbookText("说明一段。\n\n## 排查\n1. 看慢日志\n2. 看<锁>\n\n## 建议\n- 不要调大连接池");
   assert.equal(html, "<p>说明一段。</p><h4>排查</h4><ol><li>看慢日志</li><li>看&lt;锁&gt;</li></ol><h4>建议</h4><ul><li>不要调大连接池</li></ul>");
+});
+
+test("搜索手册时说明是怎么找到的，没有配置向量模型时提醒可能找不到", () => {
+  const hit = { id: "TEAM-1", title: "主从<延迟>", source: "SEMANTIC", content: "刚写入的读不到。" };
+  assert.match(text(page.bookResults([hit], true)), /^最相关的 1 本： 主从&lt;延迟&gt; TEAM-1 · 意思相近 刚写入的读不到。$/);
+  assert.match(text(page.bookResults([], false)), /^没有找到相关的手册。没有配置向量模型，只按关键词查找/);
+});
+
+test("运行情况分开显示自己完成和由规则接手的次数，没有调用过工具时不算比例", () => {
+  const row = { mode: "MODEL", runs: 20, finished: 15, takenOver: 4, failed: 1, medianMs: 12340, p95Ms: 58000, meanTokens: 15200, toolCalls: 80, toolErrors: 4, rejected: 3 };
+  assert.match(text(page.usageView([row])), /模型 20 15（75%） 4 1 12\.3 秒 \/ 58\.0 秒 15,200 4（5%） 3 统计最近 100 次/);
+  const rules = { ...row, mode: "BASELINE", takenOver: 0, meanTokens: 0, toolCalls: 0, toolErrors: 0 };
+  assert.match(text(page.usageView([rules])), /规则 20 15（75%） — 1 12\.3 秒 \/ 58\.0 秒 — — 3/);
+  assert.equal(page.usageView([]), "");
 });
 
 test("结论逐行显示并突出行首名称，模型输出不会变成标签", () => {
@@ -203,4 +217,11 @@ test("实验室还没有调查时，工作台说明怎么开始，不停在加�
     api: async (url) => (url === "/overview" ? { service: { metrics } } : [{ id: "r1", windowId: "live:order-service" }]),
   });
   assert.match(elements.investigation.innerHTML, /还没有调查。选择上面的一个故障场景开始/);
+});
+
+test("同一个页面里的元素编号不重复，否则脚本会找错元素", () => {
+  for (const name of fs.readdirSync(folder).filter((name) => name.endsWith(".html"))) {
+    const ids = [...fs.readFileSync(path.join(folder, name), "utf8").matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]);
+    assert.deepEqual(ids.filter((id, index) => ids.indexOf(id) !== index), [], name);
+  }
 });

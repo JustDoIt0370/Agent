@@ -1,6 +1,7 @@
 package dev.portfolio.opspilot.live;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import dev.portfolio.opspilot.agent.Embeddings;
 import dev.portfolio.opspilot.agent.Investigation;
 import dev.portfolio.opspilot.workflow.DocumentStore;
 import jakarta.validation.Valid;
@@ -49,12 +50,14 @@ public class LiveController {
   private final SignalReader signals;
   private final LiveRunbooks runbooks;
   private final IncidentReviews reviews;
+  private final LiveUsage usage;
   private final LiveQuestions questions;
   private final LiveInspector inspector;
   private final LiveCases cases;
   private final LiveReplay replay;
   private final Notifier notifier;
   private final DocumentStore store;
+  private final Embeddings embeddings;
   private final boolean mcpEnabled;
 
   public LiveController(
@@ -63,12 +66,14 @@ public class LiveController {
     SignalReader signals,
     LiveRunbooks runbooks,
     IncidentReviews reviews,
+    LiveUsage usage,
     LiveQuestions questions,
     LiveInspector inspector,
     LiveCases cases,
     LiveReplay replay,
     Notifier notifier,
     DocumentStore store,
+    Embeddings embeddings,
     @Value("${spring.ai.mcp.server.enabled:true}") boolean mcpEnabled
   ) {
     this.settings = settings;
@@ -76,12 +81,14 @@ public class LiveController {
     this.signals = signals;
     this.runbooks = runbooks;
     this.reviews = reviews;
+    this.usage = usage;
     this.questions = questions;
     this.inspector = inspector;
     this.cases = cases;
     this.replay = replay;
     this.notifier = notifier;
     this.store = store;
+    this.embeddings = embeddings;
     this.mcpEnabled = mcpEnabled;
   }
 
@@ -110,6 +117,8 @@ public class LiveController {
       notifier.status(),
       "mcpEnabled",
       mcpEnabled,
+      "semanticSearch",
+      embeddings.configured(),
       "services",
       services
     );
@@ -152,6 +161,12 @@ public class LiveController {
     return runbooks.all();
   }
 
+  @GetMapping("/live/runbooks/search")
+  public List<LiveRunbooks.Hit> searchRunbooks(@RequestParam String q) {
+    if (q.isBlank() || q.length() > 500) throw new IllegalArgumentException("请输入 1–500 字的现象或报错");
+    return runbooks.search(q.strip());
+  }
+
   @PostMapping("/live/investigations")
   public Investigation investigate(@Valid @RequestBody InvestigateRequest request) {
     return desk.investigate(request.service(), request.mode(), request.question());
@@ -182,6 +197,11 @@ public class LiveController {
   @GetMapping("/live/quality")
   public List<IncidentReviews.Quality> quality() {
     return reviews.quality();
+  }
+
+  @GetMapping("/live/usage")
+  public List<LiveUsage.Usage> usage() {
+    return usage.recent();
   }
 
   /** 考题数量和最近几次评测，不含每道题的结论原文。 */

@@ -15,7 +15,7 @@ import threading
 import time
 import urllib.request
 
-from run import load_environment, prepare_runtime_jar
+from run import build, load_environment, prepare_runtime_jar
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data/demo"
@@ -46,7 +46,7 @@ DATABASE = "jdbc:h2:file:./data/demo/opspilot;DB_CLOSE_ON_EXIT=FALSE"
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-class DemoError(Exception):
+class DemoError(RuntimeError):
     """可以直接显示给用户的失败原因。"""
 
 
@@ -61,18 +61,15 @@ def find_tool(name, root=ROOT):
     return None
 
 
-def needs_build(project, jar):
-    """没有构建过，或源码比构建产物新。"""
-    if not jar.is_file():
-        return True
-    built = jar.stat().st_mtime
-    sources = [project / "pom.xml", *(p for p in (project / "src/main").rglob("*") if p.is_file())]
-    return any(p.stat().st_mtime > built for p in sources)
-
-
-def clear_logs(folder):
-    """上一次演示的报错可能还在 15 分钟之内，留着会和这一次的混在一起。"""
-    for old in folder.glob("order-service.log*"):
+def clear_last_demo(logs, alertmanager):
+    """清掉上一次演示留下的、会影响这一次的记录。"""
+    leftovers = [
+        # 报错可能还在 15 分钟之内，会和这一次的混在一起。
+        *logs.glob("order-service.log*"),
+        # 通知过的告警一小时内不再通知，再演示同一种故障时就不会自动诊断。
+        *alertmanager.glob("nflog*"),
+    ]
+    for old in leftovers:
         # 正被别的程序打开时删不掉，不影响演示。
         with contextlib.suppress(OSError):
             old.unlink()
@@ -103,6 +100,8 @@ def ops_environment(settings, token):
 
 class Demo:
     def __init__(self):
+        # 告警入口的凭证，每次演示都不同。
+        self.token = secrets.token_hex(16)
         self.processes = {}
         self.stopped = set()
         # 示例服务的启动参数，停掉后按它重新启动。
@@ -154,16 +153,6 @@ class Demo:
                     print(f"\n{name} 意外退出，原因见 {DATA / 'logs' / (name + '.log')}", flush=True)
 
 
-def build(project, jar, maven):
-    if not needs_build(project, jar):
-        return
-    if not maven:
-        raise DemoError("需要先构建，但没有找到 Maven（mvn），请安装后重试。")
-    print(f"  正在构建 {jar.name}，第一次会下载依赖", flush=True)
-    if subprocess.run([maven, "-q", "-B", "-ntp", "-f", str(project / "pom.xml"), "-DskipTests", "package"]).returncode:
-        raise DemoError("构建失败，请查看上面的 Maven 输出。")
-
-
 def start_everything(demo):
     java, prometheus, alertmanager = find_tool("java"), find_tool("prometheus"), find_tool("alertmanager")
     if not java:
@@ -184,8 +173,7 @@ def start_everything(demo):
     build(ROOT, ops_jar, find_tool("mvn"))
 
     monitoring = ROOT / "examples/monitoring"
-    token = secrets.token_hex(16)
-    clear_logs(example / "logs")
+    clear_last_demo(example / "logs", DATA / "alertmanager")
     demo.service = [SERVICE, [java, "-Xmx256m", "-jar", str(example_jar)], "http://127.0.0.1:8090/actuator/health", example]
     demo.start(*demo.service)
     demo.start("prometheus", [
@@ -194,14 +182,14 @@ def start_everything(demo):
     ], "http://127.0.0.1:9090/-/ready")
     if alertmanager:
         config = DATA / "alertmanager.yml"
-        config.write_text(alertmanager_config((monitoring / "alertmanager.yml").read_text(encoding="utf-8"), token), encoding="utf-8")
+        config.write_text(alertmanager_config((monitoring / "alertmanager.yml").read_text(encoding="utf-8"), demo.token), encoding="utf-8")
         demo.start("alertmanager", [
             alertmanager, f"--config.file={config}", "--web.listen-address=127.0.0.1:9093",
             f"--storage.path={DATA / 'alertmanager'}", "--cluster.listen-address=",
         ], "http://127.0.0.1:9093/-/ready")
     else:
         print("  没有找到 alertmanager，跳过告警；仍可在页面上手动诊断。")
-    env = ops_environment(load_environment(ROOT / ".env.local", os.environ), token)
+    env = ops_environment(load_environment(ROOT / ".env.local", os.environ), demo.token)
     # 演示固定使用示例配置，不受自己的 live-services.yml 影响。
     demo.start("opspilot", [
         java, "-jar", str(prepare_runtime_jar(ROOT)), "--server.port=8080", f"--spring.datasource.url={DATABASE}",
@@ -209,12 +197,19 @@ def start_everything(demo):
     ], "http://127.0.0.1:8080/api/live/status", env=env)
 
 
-def inject(fault):
-    request = urllib.request.Request(
-        "http://127.0.0.1:8090/fault", json.dumps(fault).encode(), {"Content-Type": "application/json"}
-    )
+def post(url, body, **headers):
+    request = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json"} | headers)
     with HTTP.open(request, timeout=5):
         pass
+
+
+def end_alerts(token):
+    """组件停掉后不会再有恢复通知；退出前补一次，下次演示时旧告警才不会还显示告警中。"""
+    with HTTP.open("http://127.0.0.1:9093/api/v2/alerts", timeout=5) as response:
+        alerts = json.load(response)
+    ended = {"status": "resolved", "endsAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    post("http://127.0.0.1:8080/api/alerts/alertmanager", {"alerts": [alert | ended for alert in alerts]},
+         Authorization=f"Bearer {token}")
 
 
 def choose(demo, choice):
@@ -225,7 +220,7 @@ def choose(demo, choice):
         if demo.processes[SERVICE].poll() is not None:
             demo.start(*demo.service)
         title, fault = FAULTS[choice]
-        inject(fault)
+        post("http://127.0.0.1:8090/fault", fault)
         print(f"已切换：{title}。")
     else:
         print("请输入 0–9 或 q。")
@@ -261,7 +256,7 @@ def main():
                     print("示例服务没有响应，请稍后重试。")
     except KeyboardInterrupt:
         return 0
-    except DemoError as error:
+    except RuntimeError as error:
         print(f"\n启动失败：{error}", file=sys.stderr)
         return 1
     except ValueError:
@@ -270,6 +265,9 @@ def main():
     finally:
         if demo.processes:
             print("正在停止全部组件", flush=True)
+            # 有组件没启动或已经停掉时不用补。
+            with contextlib.suppress(OSError):
+                end_alerts(demo.token)
             demo.stop_all()
 
 

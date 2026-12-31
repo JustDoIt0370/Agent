@@ -1,0 +1,59 @@
+{
+  "id": "d1ce1650-470e-45d4-973d-020121bf06ae",
+  "startedAt": "2026-12-29T17:28:24.271540959Z",
+  "finishedAt": "2026-12-29T18:18:48.448687169Z",
+  "mode": "MODEL",
+  "model": "qwen3.5-4b",
+  "promptVersion": "live prompt v4",
+  "total": 18,
+  "results": [
+    {
+      "caseId": "bug-and-slow-downstream",
+      "title": "代码缺陷和下游变慢同时发生",
+      "builtin": true,
+      "expected": "UNKNOWN",
+      "predicted": "UNKNOWN",
+      "verdict": "CORRECT",
+      "missing": [],
+      "summary": "现象：order-service 同时出现 HTTP 5xx 比例（0.1113）、平均响应时间（501ms）越过阈值，主要来源为 GET /orders/{id} 和 GET /stock/{id} 接口，下游 127.0.0.1 GET /stock/{id} 耗时同步升高。日志显示大量 NullPointerException，发生在 demo.OrderService.discount 方法第 127 行，因 discount 字段为 null 导致调用 intValue() 失败。下游失败比例为 0，连接池、CPU、GC 均正常。\n\n判断依据：存在两个独立异常源：(1) 应用层空指针异常导致 5xx 升高，证据充分；(2) 下游耗时升高但无失败，可能由下游慢查询或网络抖动引起，但下游错误比例为 0，无法确认根因。两者时间同步出现，但原因不同。\n\n建议人工核对：(1) 检查 OrderService.java:127 处 discount 字段来源，确认上游数据是否可能为 null；(2) 检查下游 127.0.0.1 的日志，确认是否有慢查询或资源瓶颈；(3) 核对最近是否有代码发布或配置变更。",
+      "durationMs": 1370557,
+      "tokens": 28372
+    },
+    {
+      "caseId": "code-bug",
+      "title": "代码缺陷，四分之一的订单空指针",
+      "builtin": true,
+      "expected": "APPLICATION_ERROR",
+      "predicted": "APPLICATION_ERROR",
+      "verdict": "CORRECT",
+      "missing": [],
+      "summary": "现象：order-service 出现 HTTP 5xx 比例从 0 飙升至 13.09%，主要来源为 GET /orders/{id} 接口；日志显示大量 NullPointerException，发生在 OrderService.discount 方法中，因 discount 参数为 null 导致调用 intValue() 时崩溃。\n\n判断依据：\n- 资源信号均正常：实例数、请求速率、数据库连接池、下游耗时与失败率、CPU、GC 占用等均未越界或明显上升。\n- 错误信号明确：error_ratio 越界，hotspots 指向 GET /orders/{id} 接口。\n- 日志证据充分：338 条 ERROR 日志集中在最近 15 分钟，最近 2 分钟仍有 309 条，位置在 OrderService.java:127，异常类型为 NullPointerException，原因是 discount 为 null。\n- 历史故障无匹配记录，排查手册确认此为典型应用自身报错（代码缺陷）。\n\n建议人工核对的步骤：\n- 检查 OrderService.java:127 处 discount 字段为何可能为 null，是否上游返回数据未做校验或业务逻辑未处理空值。\n- 核对该异常开始时间是否与最近发布或配置变更吻合，必要时回滚。\n- 在测试环境用真实请求复现，确认影响范围，并补充能复现此问题的测试用例。",
+      "durationMs": 408320,
+      "tokens": 8568
+    },
+    {
+      "caseId": "connection-leak",
+      "title": "4 个连接借出后没有归还",
+      "builtin": true,
+      "expected": "POOL_EXHAUSTION",
+      "predicted": "POOL_EXHAUSTION",
+      "verdict": "CORRECT",
+      "missing": [],
+      "summary": "现象：order-service 出现 HTTP 5xx 比例 100%、平均响应时间 801ms、连接池排队 8 个、超时 1200 次，热点集中在 GET /orders/{id} 接口和 127.0.0.1:8090 HikariPool-1 连接池。日志显示大量 Connection is not available, request timed out 错误，发生在 OrderService.java:119。\n\n判断依据：连接池活跃连接已达上限 4 个，等待连接线程 8 个，超时 1200 次，但单次占用连接时间无数据（可能因无法获取连接而测不到），且长时间未归还连接从 0 升至 4 个，符合连接泄漏导致池耗尽的特征。历史故障无记录。\n\n建议人工核对：临时开启 Hikari leak-detection-threshold，观察日志中打印的借出连接代码位置，确认是否存在 getConnection 后未关闭、流式查询未读完或事务未归还的情况。",
+      "durationMs": 463071,
+      "tokens": 15376
+    },
+    {
+      "caseId": "cpu-busy",
+      "title": "本服务占满 CPU",
+      "builtin": true,
+      "expected": "CPU_SATURATION",
+      "predicted": "CPU_SATURATION",
+      "verdict": "CORRECT",
+      "missing": [],
+      "summary": "现象：服务所在机器 CPU 使用率从 17:33 开始持续升高，18:05 达到 0.9997，越过阈值。本服务占用的 CPU 从 18:03 开始飙升，18:05 达到 0.9218。请求速率稳定在 20 req/s，排除流量突增。日志为空，无异常记录。\n判断依据：CPU 高但请求速率稳定，且 process_cpu 与 cpu_usage 同步飙升，说明本服务导致 CPU 打满。结合手册 LIVE-CPU-001，可能是死循环、低效代码或频繁打日志等。日志为空无法确认具体异常，但 CPU 趋势明确指向代码问题。\n建议人工核对：用 top -H 找出占用最高的线程，转成十六进制在 jstack 输出中查看调用栈，确认热点代码位置；检查是否有死循环或低效的正则/序列化/日志输出。",
+      "durationMs": 724223,
+      "tokens": 27084
+    }
+  ]
+}

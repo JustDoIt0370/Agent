@@ -36,11 +36,11 @@ public class LiveRules implements ModelGateway {
     if (logs == null) return call("query_service_logs", Map.of("keyword", "", "limit", 10), "用最近的错误日志交叉核对");
     var abnormal = LiveCause.abnormal(snapshot);
     var cause = classify(abnormal, strings(snapshot.path("missing")), !currentError(logs).isMissingNode());
-    if (cause.isFault() && find(evidence, "search_runbooks") == null) return call(
-      "search_runbooks",
-      Map.of("query", cause.name()),
-      "查找对应的排查手册"
-    );
+    if (cause.isFault() && find(evidence, "search_runbooks") == null) {
+      // 应用自身报错时，具体的报错才能说明该看哪本手册。
+      String error = cause == LiveCause.APPLICATION_ERROR ? " " + currentError(logs).path("message").asText() : "";
+      return call("search_runbooks", Map.of("query", cut(cause.name() + error, 200)), "查找对应的排查手册");
+    }
     if (!abnormal.isEmpty() && find(evidence, "search_past_incidents") == null) {
       String query = cause.isFault() ? cause.title() : String.join(" ", abnormal) + " " + currentError(logs).path("message").asText();
       return call("search_past_incidents", Map.of("query", cut(query, 200)), "查找过去确认过原因的同类故障");
@@ -51,6 +51,8 @@ public class LiveRules implements ModelGateway {
     args.put("confidence", cause == LiveCause.UNKNOWN ? 0.3 : 0.8);
     args.put("evidenceIds", used(evidence));
     args.put("actionKey", "NONE");
+    // 其他情况由 LiveScope 按报错和分类选手册；连接泄漏没有固定的报错，但信号已经说明了。
+    if (cause == LiveCause.POOL_EXHAUSTION && leaking(signals(snapshot))) args.put("runbookId", "LIVE-LEAK-001");
     return call("finish_diagnosis", args, "提交诊断，由值班人员核对");
   }
 
@@ -64,8 +66,7 @@ public class LiveRules implements ModelGateway {
 
   /** 每行一类信息，值班人员从上往下看：判断、位置、变化、日志、历史。 */
   private static String summary(LiveCause cause, JsonNode snapshot, JsonNode logs, JsonNode past) {
-    var signals = new LinkedHashMap<String, JsonNode>();
-    snapshot.path("signals").forEach(s -> signals.put(s.path("id").asText(), s));
+    var signals = signals(snapshot);
     var breaches = strings(snapshot.path("breaches"));
     var abnormal = LiveCause.abnormal(snapshot);
     var lines = new ArrayList<String>();
@@ -97,13 +98,9 @@ public class LiveRules implements ModelGateway {
         ? "单次占用数据库连接的时间明显变长，还没有越过阈值，但线程已经开始排队，优先排查慢查询、锁等待和长事务。"
         : "单次占用数据库连接的时间过长，优先排查慢查询、锁等待和长事务。";
       case DATABASE_UNREACHABLE -> "连接池里一个可用连接都没有，线程一直在等：数据库可能已停止、网络不通或账号失效，先确认数据库是否可用。";
-      case POOL_EXHAUSTION -> {
-        long held = Math.round(value(signals, "pool_unreturned"));
-        // 一半以上的连接借出后不归还，已经不是突发流量能解释的。
-        if (held >= 1 && held * 2 >= value(signals, "pool_max")) yield "线程在等待数据库连接，约 " + held +
-          " 个连接借出后一直没有归还，优先排查连接泄漏和没有结束的长事务。";
-        yield "线程在等待数据库连接，但单次占用时间未越界，优先排查突发流量和过小的连接池。";
-      }
+      case POOL_EXHAUSTION -> leaking(signals)
+        ? "线程在等待数据库连接，约 " + Math.round(value(signals, "pool_unreturned")) + " 个连接借出后一直没有归还，优先排查连接泄漏和没有结束的长事务。"
+        : "线程在等待数据库连接，但单次占用时间未越界，优先排查突发流量和过小的连接池。";
       case DOWNSTREAM_FAILURE -> early
         ? "下游有少量请求失败，比例还没有越过阈值，但已经能解释本服务的 5xx。"
         : "下游接口变慢或失败，本服务的数据库、CPU 与 JVM 信号未越界。";
@@ -123,6 +120,18 @@ public class LiveRules implements ModelGateway {
           : "关键信号没有数据，无法判断服务状态，请检查指标采集。";
       }
     };
+  }
+
+  /** 一半以上的连接借出后不归还，已经不是突发流量能解释的。 */
+  private static boolean leaking(Map<String, JsonNode> signals) {
+    long held = Math.round(value(signals, "pool_unreturned"));
+    return held >= 1 && held * 2 >= value(signals, "pool_max");
+  }
+
+  private static Map<String, JsonNode> signals(JsonNode snapshot) {
+    var result = new LinkedHashMap<String, JsonNode>();
+    snapshot.path("signals").forEach(s -> result.put(s.path("id").asText(), s));
+    return result;
   }
 
   private static double value(Map<String, JsonNode> signals, String id) {

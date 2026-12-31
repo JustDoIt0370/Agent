@@ -466,6 +466,41 @@ class LiveApiTest {
     assertThat(scope.validateDiagnosis(args("APPLICATION_ERROR", "NONE"), List.of(failing, errors)).runbookId()).isEqualTo("LIVE-APP-001");
   }
 
+  @Test
+  void runbookFollowsTheErrorThatIsStillHappening() {
+    prometheus.values.put("error_ratio", 0.5);
+    var scope = scope();
+    var failing = new Investigation.Evidence("EV-001", "get_service_signals", Instant.now(), scope.execute("get_service_signals", json.createObjectNode(), List.of()));
+    var logged = json.valueToTree(Map.of("topErrors", List.of(
+      Map.of("message", "java.io.IOException: No space left on device", "recent", 0),
+      Map.of("message", "RedisSystemException ⏎ Caused by: io.lettuce.core.RedisCommandTimeoutException: Command timed out", "recent", 9)
+    )));
+    var evidence = List.of(failing, new Investigation.Evidence("EV-002", "query_service_logs", Instant.now(), logged));
+    // 磁盘的报错次数更多但已经停止，不能把人带到错误的手册上。
+    assertThat(scope.validateDiagnosis(args("APPLICATION_ERROR", "NONE"), evidence).runbookId()).isEqualTo("LIVE-REDIS-001");
+    // 转人工时，模型找到了对应的手册就保留；其他分类的手册不保留。
+    assertThat(scope.validateDiagnosis(withBook("UNKNOWN", "LIVE-MQ-001"), evidence).runbookId()).isEqualTo("LIVE-MQ-001");
+    assertThat(scope.validateDiagnosis(withBook("UNKNOWN", "LIVE-REDIS-001"), evidence).runbookId()).isEqualTo("NONE");
+  }
+
+  @Test
+  void leakedConnectionsLeadToTheLeakRunbook() throws Exception {
+    prometheus.values.putAll(Map.of("pool_pending", 5.0, "pool_unreturned", 4.0, "pool_max", 4.0));
+    assertThat(diagnose().diagnosis().runbookId()).isEqualTo("LIVE-LEAK-001");
+    prometheus.values.put("pool_unreturned", 0.0);
+    assertThat(diagnose().diagnosis().runbookId()).isEqualTo("LIVE-POOL-001");
+  }
+
+  @Test
+  void runbooksCanBeSearchedFromThePage() throws Exception {
+    var hits = json.readTree(body("/live/runbooks/search?q=Lock wait timeout exceeded", 200));
+    assertThat(hits.path(0).path("id").asText()).isEqualTo("LIVE-LOCKWAIT-001");
+    assertThat(hits.path(0).path("source").asText()).isEqualTo("KEYWORD");
+    assertThat(json.readTree(body("/live/runbooks/search?q=xyzzy", 200))).isEmpty();
+    body("/live/runbooks/search?q=" + "a".repeat(501), 400);
+    assertThat(json.readTree(body("/live/status", 200)).path("semanticSearch").asBoolean(true)).isFalse();
+  }
+
   /** 几类带异常链的错误同时出现时，日志放不下；减少的应该是样例，不是写在最后的根因。 */
   @Test
   void rootCausesSurviveWhenLogsExceedTheModelLimit() {
@@ -523,6 +558,10 @@ class LiveApiTest {
     return json.valueToTree(
       Map.of("causeCode", cause, "summary", "测试", "confidence", 0.5, "evidenceIds", List.of("EV-001"), "actionKey", action)
     );
+  }
+
+  private JsonNode withBook(String cause, String book) {
+    return ((com.fasterxml.jackson.databind.node.ObjectNode) args(cause, "NONE")).put("runbookId", book);
   }
 
   private static ModelGateway.Turn finish(String cause, String ids, String book) {

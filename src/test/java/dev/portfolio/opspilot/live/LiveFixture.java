@@ -2,13 +2,17 @@ package dev.portfolio.opspilot.live;
 
 import com.fasterxml.jackson.databind.*;
 import com.sun.net.httpserver.HttpServer;
+import dev.portfolio.opspilot.agent.*;
 import dev.portfolio.opspilot.telemetry.PrometheusService;
+import dev.portfolio.opspilot.workflow.DocumentStore;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 /** 模拟 Prometheus HTTP 接口：按表达式中的特征返回数值，未设置的信号返回空结果。 */
 final class LiveFixture implements AutoCloseable {
@@ -126,6 +130,17 @@ final class LiveFixture implements AutoCloseable {
     sources.clear();
     MARKERS.forEach(m -> values.put(m.getKey(), 0.0));
     values.putAll(Map.of("up", 1.0, "instances", 1.0, "request_rate", 5.0));
+  }
+
+  /** 每次都是一个新的空数据库。 */
+  static DocumentStore store() {
+    var database = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
+    return new DocumentStore(new JdbcTemplate(database), new ObjectMapper().findAndRegisterModules());
+  }
+
+  /** 没有配置向量模型，检索只用关键词。 */
+  static Embeddings keywordsOnly() {
+    return new Embeddings(new EmbeddingSettings("", "", "", 0), null);
   }
 
   static LiveSettings settings(LiveSettings.Service... services) {

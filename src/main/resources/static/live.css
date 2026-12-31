@@ -96,6 +96,12 @@
 .manual h4 {
   margin-top: 16px;
 }
+#liveBookResults > p {
+  margin: 14px 0 0;
+}
+#liveQuality h4:not(:first-child) {
+  margin-top: 28px;
+}
 .review label {
   display: block;
   margin-bottom: 14px;
@@ -175,15 +181,18 @@
   padding: 5px 12px;
   font-size: 13px;
 }
+.inline-form,
 .questions form {
   display: flex;
   gap: 12px;
   align-items: end;
 }
+.inline-form label,
 .questions label {
   flex: 1;
   font-weight: 600;
 }
+.inline-form input,
 .questions input {
   display: block;
   width: 100%;

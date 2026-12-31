@@ -1,5 +1,6 @@
 package dev.portfolio.opspilot.live;
 
+import dev.portfolio.opspilot.agent.Embeddings;
 import dev.portfolio.opspilot.agent.Investigation;
 import dev.portfolio.opspilot.workflow.DocumentStore;
 import java.time.Instant;
@@ -39,7 +40,7 @@ public class IncidentReviews {
     Instant reviewedAt
   ) {}
 
-  public record PastIncident(String runId, Instant reviewedAt, String symptom, String actualCause, String resolution, double score) {}
+  public record PastIncident(String runId, Instant reviewedAt, String symptom, String actualCause, String resolution) {}
 
   /** accuracy 只统计给出了明确结论的诊断；没有这类记录时为 null。 */
   public record Quality(
@@ -54,9 +55,12 @@ public class IncidentReviews {
   ) {}
 
   private final DocumentStore store;
+  private final Embeddings embeddings;
 
-  public IncidentReviews(DocumentStore store) {
+  public IncidentReviews(DocumentStore store, Embeddings embeddings) {
     this.store = store;
+    this.embeddings = embeddings;
+    embeddings.prepare(all().stream().map(IncidentReviews::meaning).toList());
   }
 
   public Review save(Investigation run, String actual, String resolution) {
@@ -86,6 +90,7 @@ public class IncidentReviews {
       Instant.now()
     );
     store.save("review", run.id(), review);
+    embeddings.prepare(List.of(meaning(review)));
     return review;
   }
 
@@ -100,15 +105,20 @@ public class IncidentReviews {
   /** 检索同一服务最近 100 条确认记录，最多返回 3 条。 */
   public List<PastIncident> search(String service, String query) {
     var past = all().stream().filter(r -> r.service().equals(service)).toList();
-    return new TextSearch<>(past, r -> r.actual() + " " + title(r.actual()) + " " + r.symptom() + " " + r.resolution())
+    return new HybridSearch<>(past, r -> r.actual() + " " + title(r.actual()) + " " + r.symptom() + " " + r.resolution(), IncidentReviews::meaning, embeddings)
       .search(query, 3)
       .stream()
       .map(h -> {
         var r = h.item();
         String symptom = r.symptom().substring(0, Math.min(r.symptom().length(), 300));
-        return new PastIncident(r.runId(), r.reviewedAt(), symptom, r.actual(), r.resolution(), h.score());
+        return new PastIncident(r.runId(), r.reviewedAt(), symptom, r.actual(), r.resolution());
       })
       .toList();
+  }
+
+  /** 人工填写的原因和处理方式最能说明这次故障，放在最前面；诊断结论多是数字，放在后面。 */
+  private static String meaning(Review r) {
+    return title(r.actual()) + "\n" + r.resolution() + "\n" + r.symptom();
   }
 
   /** 按诊断方式分别统计最近 100 条确认记录。 */

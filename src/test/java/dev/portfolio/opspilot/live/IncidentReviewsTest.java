@@ -2,24 +2,15 @@ package dev.portfolio.opspilot.live;
 
 import static org.assertj.core.api.Assertions.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.portfolio.opspilot.agent.Investigation;
 import dev.portfolio.opspilot.live.IncidentReviews.Verdict;
-import dev.portfolio.opspilot.workflow.DocumentStore;
 import java.time.Instant;
 import java.util.*;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 class IncidentReviewsTest {
 
-  private final IncidentReviews reviews = new IncidentReviews(
-    new DocumentStore(
-      new JdbcTemplate(new DriverManagerDataSource("jdbc:h2:mem:reviews_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "")),
-      new ObjectMapper().findAndRegisterModules()
-    )
-  );
+  private final IncidentReviews reviews = new IncidentReviews(LiveFixture.store(), LiveFixture.keywordsOnly());
 
   private static Investigation run(String target, String mode, String cause, String summary, String error) {
     var diagnosis = cause == null ? null : new Investigation.Diagnosis(cause, summary, 0.8, List.of("EV-001"), "NONE", "NONE");

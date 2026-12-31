@@ -17,6 +17,10 @@ public class OpsPilotApplication {
       dev.portfolio.opspilot.eval.EvalCli.run(args);
       return;
     }
+    if (java.util.Arrays.asList(args).contains("--eval-search")) {
+      dev.portfolio.opspilot.live.SearchEval.run();
+      return;
+    }
     SpringApplication.run(OpsPilotApplication.class, args);
   }
 }

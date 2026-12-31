@@ -1,6 +1,7 @@
 id: LIVE-APP-001
 cause: APPLICATION_ERROR
 title: 应用自身报错，5xx 升高
+match: NullPointerException, IllegalArgumentException, IllegalStateException, ClassCastException, IndexOutOfBoundsException, NumberFormatException, ArithmeticException
 
 数据库、下游、CPU 和内存都正常，5xx 由应用抛出的异常造成。常见原因是新发布的代码缺陷（空指针、类型转换、数组越界等）、配置错误，或上游传来没有考虑到的数据。
 

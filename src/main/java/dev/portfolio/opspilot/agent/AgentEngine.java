@@ -39,6 +39,7 @@ public class AgentEngine {
   private final ToolExecutor executor;
   private final DocumentStore store;
   private final LabService lab;
+  private final RunMetrics metrics;
   private final ObjectMapper json;
   private final ExecutorService modelWorkers = new ThreadPoolExecutor(
     2,
@@ -57,6 +58,7 @@ public class AgentEngine {
     ToolExecutor executor,
     DocumentStore store,
     LabService lab,
+    RunMetrics metrics,
     ObjectMapper json
   ) {
     this.settings = settings;
@@ -65,6 +67,7 @@ public class AgentEngine {
     this.executor = executor;
     this.store = store;
     this.lab = lab;
+    this.metrics = metrics;
     this.json = json;
   }
 
@@ -146,7 +149,9 @@ public class AgentEngine {
   }
 
   Investigation execute(Investigation run, ModelGateway gateway, ModelGateway fallback, InvestigationScope scope) {
-    return execute(run, gateway, fallback, scope, state -> store.save("run", state.id(), state));
+    var result = execute(run, gateway, fallback, scope, state -> store.save("run", state.id(), state));
+    metrics.record(result);
+    return result;
   }
 
   private Investigation execute(

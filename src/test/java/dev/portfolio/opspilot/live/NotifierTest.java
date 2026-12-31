@@ -28,7 +28,7 @@ class NotifierTest {
     var settings = new LiveSettings(
       List.of(), "", "", "", null, null, "", "http://127.0.0.1:8080/", new LiveSettings.Notification(channel, robot.url(), "SECtest")
     );
-    return new Notifier(settings, new LiveRunbooks(settings), new ObjectMapper());
+    return new Notifier(settings, new LiveRunbooks(settings, LiveFixture.keywordsOnly()), new ObjectMapper());
   }
 
   private static Investigation run(String summary, String error) {

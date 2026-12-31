@@ -1,11 +1,13 @@
 """检查演示脚本中不需要启动进程的部分。"""
-import os
+import io
+import json
 from pathlib import Path
 import re
 import socket
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -37,31 +39,37 @@ class DemoTest(unittest.TestCase):
         self.assertEqual(env, {"AGENT_MODEL": "m", "PROMETHEUS_BASE_URL": "http://127.0.0.1:9090", "ALERT_WEBHOOK_TOKEN": "random-token"})
         self.assertIn("/data/demo/", demo.DATABASE)
 
-    def test_rebuilds_only_when_sources_changed(self):
+    def test_leftovers_of_the_last_demo_are_cleared(self):
         with tempfile.TemporaryDirectory() as directory:
-            project = Path(directory)
-            source = project / "src/main/App.java"
-            source.parent.mkdir(parents=True)
-            for path in (project / "pom.xml", source):
-                path.write_text("x")
-                os.utime(path, (100, 100))
-            jar = project / "app.jar"
-            self.assertTrue(demo.needs_build(project, jar))
-            jar.write_text("x")
-            os.utime(jar, (200, 200))
-            self.assertFalse(demo.needs_build(project, jar))
-            os.utime(source, (300, 300))
-            self.assertTrue(demo.needs_build(project, jar))
-
-    def test_errors_of_the_last_demo_are_cleared(self):
-        with tempfile.TemporaryDirectory() as directory:
-            folder = Path(directory)
+            logs, alertmanager = Path(directory, "logs"), Path(directory, "alertmanager")
+            # 第一次演示时还没有这些目录。
+            demo.clear_last_demo(logs, alertmanager)
+            logs.mkdir()
+            alertmanager.mkdir()
             for name in ("order-service.log", "order-service.log.2026-12-24.0.gz", "notes.txt"):
-                (folder / name).write_text("x")
-            demo.clear_logs(folder)
-            self.assertEqual([p.name for p in folder.iterdir()], ["notes.txt"])
-            # 第一次演示时还没有这个目录。
-            demo.clear_logs(folder / "missing")
+                (logs / name).write_text("x")
+            for name in ("nflog", "silences"):
+                (alertmanager / name).write_text("x")
+            demo.clear_last_demo(logs, alertmanager)
+            self.assertEqual({p.name for p in Path(directory).glob("*/*")}, {"notes.txt", "silences"})
+
+    def test_alerts_end_with_the_demo(self):
+        active = {"fingerprint": "f1", "startsAt": "2026-12-29T10:00:00.5Z", "labels": {"job": "order-service"}, "status": {"state": "active"}}
+        sent = []
+
+        def open_url(request, timeout):
+            if isinstance(request, str):
+                return io.BytesIO(json.dumps([active]).encode())
+            sent.append(request)
+            return io.BytesIO()
+
+        with mock.patch.object(demo.HTTP, "open", open_url):
+            demo.end_alerts("random-token")
+        self.assertEqual(sent[0].get_header("Authorization"), "Bearer random-token")
+        alert = json.loads(sent[0].data)["alerts"][0]
+        # 编号和开始时间不变，OpsPilot 才认得出是哪一条。
+        self.assertEqual(alert | {"endsAt": ""}, active | {"status": "resolved", "endsAt": ""})
+        self.assertRegex(alert["endsAt"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
 
     def test_reports_ports_in_use(self):
         with socket.socket() as server:
